@@ -4,6 +4,7 @@ import type {
   TeamPaymentItem,
   LiveMatchControllerState,
 } from "../../types/organizer"
+import { STANDARD_ATHLETE_AVATAR } from "../../utils/constants"
 
 export const INITIAL_COMMITTEE_TOURNAMENTS: CommitteeTournament[] = [
   {
@@ -155,7 +156,7 @@ export const INITIAL_PLAYER_REVIEWS: PlayerReviewItem[] = [
     playerName: "Kareem Adel Soliman",
     jerseyNumber: 4,
     position: "Centre-Back",
-    avatarUrl: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80",
+    avatarUrl: STANDARD_ATHLETE_AVATAR,
     studentIdCardUrl: "https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=800&q=80",
     nationalIdCardFrontUrl: "https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=800&q=80",
     nationalIdCardBackUrl: "https://images.unsplash.com/photo-1618042164219-62c820f10723?auto=format&fit=crop&w=800&q=80",
@@ -174,7 +175,7 @@ export const INITIAL_PLAYER_REVIEWS: PlayerReviewItem[] = [
     playerName: "Farah Sherif El-Gazzar",
     jerseyNumber: 10,
     position: "Attacking Midfielder",
-    avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80",
+    avatarUrl: STANDARD_ATHLETE_AVATAR,
     studentIdCardUrl: "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=800&q=80",
     nationalIdCardFrontUrl: "https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=800&q=80",
     nationalIdCardBackUrl: "https://images.unsplash.com/photo-1618042164219-62c820f10723?auto=format&fit=crop&w=800&q=80",
@@ -193,7 +194,7 @@ export const INITIAL_PLAYER_REVIEWS: PlayerReviewItem[] = [
     playerName: "Youssef Tamer Fayed",
     jerseyNumber: 7,
     position: "Right Winger",
-    avatarUrl: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80",
+    avatarUrl: STANDARD_ATHLETE_AVATAR,
     studentIdCardUrl: "https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=800&q=80",
     nationalIdCardFrontUrl: "https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=800&q=80",
     nationalIdCardBackUrl: "https://images.unsplash.com/photo-1618042164219-62c820f10723?auto=format&fit=crop&w=800&q=80",
@@ -212,7 +213,7 @@ export const INITIAL_PLAYER_REVIEWS: PlayerReviewItem[] = [
     playerName: "Malak Hany Badawy",
     jerseyNumber: 3,
     position: "Right Side / Defender",
-    avatarUrl: "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=200&q=80",
+    avatarUrl: STANDARD_ATHLETE_AVATAR,
     studentIdCardUrl: "https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=800&q=80",
     nationalIdCardFrontUrl: "https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=800&q=80",
     nationalIdCardBackUrl: "https://images.unsplash.com/photo-1618042164219-62c820f10723?auto=format&fit=crop&w=800&q=80",

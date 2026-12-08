@@ -3,8 +3,11 @@
  */
 import type { TournamentEvent } from "../types/tournament"
 
-export const PLAYER_IMAGE =
-  "https://images.unsplash.com/photo-1517466787929-bc90951d0974?w=600&h=600&fit=crop&auto=format"
+export const STANDARD_ATHLETE_AVATAR = "/standard-athlete-avatar.svg"
+export const STANDARD_TEAM_LOGO = "/standard-team-crest.svg"
+export const STANDARD_UNIVERSITY_LOGO = "/standard-university-crest.svg"
+
+export const PLAYER_IMAGE = STANDARD_ATHLETE_AVATAR
 
 export const PITCH_IMAGE =
   "https://images.unsplash.com/photo-1522778119026-d647f0596c20?w=800&h=500&fit=crop&auto=format"

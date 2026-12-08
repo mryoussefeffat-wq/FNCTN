@@ -7,6 +7,7 @@ import type {
 } from "../../types/organizer"
 import IdCardReviewModal from "./components/IdCardReviewModal"
 import PaymentProofModal from "./components/PaymentProofModal"
+import { STANDARD_ATHLETE_AVATAR } from "../../utils/constants"
 
 interface VerificationDeskViewProps {
   playerReviews: PlayerReviewItem[]
@@ -46,7 +47,7 @@ export default function VerificationDeskView({
             Committee Verification &amp; Payment Desk
           </span>
           <h1 className="mt-1 font-sans font-bold text-2xl sm:text-3xl text-white">
-            Roster &amp; Payment Desk
+            Team &amp; Payment Desk
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[#8E8E93]">
             Inspect official university student IDs, verify Egyptian national IDs, and approve team entry fees.
@@ -123,9 +124,12 @@ export default function VerificationDeskView({
                   <div className="flex items-center gap-3.5">
                     <div className="relative h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden rounded-xl border border-white/20 bg-[#1C1C1E]">
                       <img
-                        src={player.avatarUrl}
+                        src={player.avatarUrl || STANDARD_ATHLETE_AVATAR}
                         alt={player.playerName}
                         className="h-full w-full object-cover"
+                        onError={(e) => {
+                          e.currentTarget.src = STANDARD_ATHLETE_AVATAR
+                        }}
                       />
                       <span className="absolute bottom-0 right-0 rounded-tl-md bg-[#A60E13] px-1 font-mono text-[9px] font-bold text-white">
                         #{player.jerseyNumber}
@@ -242,7 +246,7 @@ export default function VerificationDeskView({
                       <span className="text-[#8E8E93]">via {payment.method}</span>
                       <span className="text-[#8E8E93]">Ref: <strong className="text-white">{payment.referenceCode}</strong></span>
                       <span className="text-[#8E8E93]">
-                        Roster Clearance: <strong className="text-white">{payment.rosterVerifiedCount}/{payment.rosterCount}</strong>
+                        Team Clearance: <strong className="text-white">{payment.rosterVerifiedCount}/{payment.rosterCount}</strong>
                       </span>
                     </div>
 

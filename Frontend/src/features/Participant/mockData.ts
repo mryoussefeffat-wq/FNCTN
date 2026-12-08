@@ -4,6 +4,45 @@ import type {
   UpcomingMatch,
   ParticipantAlert,
 } from "../../types/participant"
+import { STANDARD_ATHLETE_AVATAR, STANDARD_TEAM_LOGO } from "../../utils/constants"
+
+export const EMPTY_ATHLETE_PROFILE: AthleteProfile = {
+  id: "",
+  firstName: "",
+  lastName: "",
+  email: "",
+  phone: "",
+  university: "",
+  faculty: "",
+  academicYear: "None",
+  studentIdNumber: "",
+  nationalIdNumber: "",
+  sports: ["Football"],
+  primaryPosition: "",
+  jerseyNumber: 0,
+  dominantFoot: "None",
+  heightCm: 0,
+  weightKg: 0,
+  bio: "",
+  photoUrl: "",
+  studentIdDoc: {
+    type: "student_id",
+    status: "not_uploaded",
+  },
+  nationalIdDoc: {
+    type: "national_id",
+    status: "not_uploaded",
+  },
+  overallVerificationStatus: "not_uploaded",
+  scoutViews: 0,
+  stats: {
+    goals: 0,
+    assists: 0,
+    matchesPlayed: 0,
+    mvpAwards: 0,
+    topSpeedKmH: 0,
+  },
+}
 
 export const INITIAL_ATHLETE_PROFILE: AthleteProfile = {
   id: "ath-omar-9",
@@ -58,8 +97,7 @@ export const INITIAL_PARTICIPANT_TEAM: ParticipantTeam = {
   code: "CAI-782",
   sport: "Football",
   university: "Cairo University",
-  logoUrl:
-    "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=300&q=80",
+  logoUrl: STANDARD_TEAM_LOGO,
   color: "#A60E13",
   captainId: "ath-omar-9",
   captainName: "Omar Hassan",
@@ -86,8 +124,7 @@ export const INITIAL_PARTICIPANT_TEAM: ParticipantTeam = {
       jerseyNumber: 9,
       position: "Striker",
       university: "Cairo University",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80",
+      avatarUrl: STANDARD_ATHLETE_AVATAR,
       verificationStatus: "verified",
     },
     {
@@ -97,9 +134,8 @@ export const INITIAL_PARTICIPANT_TEAM: ParticipantTeam = {
       jerseyNumber: 10,
       position: "Attacking Midfielder",
       university: "Cairo University",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80",
-      verificationStatus: "verified",
+      avatarUrl: STANDARD_ATHLETE_AVATAR,
+      verificationStatus: "under_review",
     },
     {
       id: "ath-karim-7",
@@ -108,9 +144,8 @@ export const INITIAL_PARTICIPANT_TEAM: ParticipantTeam = {
       jerseyNumber: 7,
       position: "Right Winger",
       university: "Cairo University",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80",
-      verificationStatus: "verified",
+      avatarUrl: STANDARD_ATHLETE_AVATAR,
+      verificationStatus: "not_uploaded",
     },
     {
       id: "ath-ziad-4",
@@ -119,8 +154,7 @@ export const INITIAL_PARTICIPANT_TEAM: ParticipantTeam = {
       jerseyNumber: 4,
       position: "Centre Back",
       university: "Cairo University",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=200&q=80",
+      avatarUrl: STANDARD_ATHLETE_AVATAR,
       verificationStatus: "verified",
     },
     {
@@ -130,9 +164,8 @@ export const INITIAL_PARTICIPANT_TEAM: ParticipantTeam = {
       jerseyNumber: 1,
       position: "Goalkeeper",
       university: "Cairo University",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=200&q=80",
-      verificationStatus: "verified",
+      avatarUrl: STANDARD_ATHLETE_AVATAR,
+      verificationStatus: "not_uploaded",
     },
     {
       id: "ath-ahmed-8",
@@ -141,8 +174,7 @@ export const INITIAL_PARTICIPANT_TEAM: ParticipantTeam = {
       jerseyNumber: 8,
       position: "Central Midfielder",
       university: "Cairo University",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=200&q=80",
+      avatarUrl: STANDARD_ATHLETE_AVATAR,
       verificationStatus: "verified",
     },
     {
@@ -152,9 +184,8 @@ export const INITIAL_PARTICIPANT_TEAM: ParticipantTeam = {
       jerseyNumber: 11,
       position: "Left Winger",
       university: "Cairo University",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=200&q=80",
-      verificationStatus: "verified",
+      avatarUrl: STANDARD_ATHLETE_AVATAR,
+      verificationStatus: "not_uploaded",
     },
   ],
 }
@@ -165,8 +196,7 @@ export const SECOND_PARTICIPANT_TEAM: ParticipantTeam = {
   code: "CAI-310",
   sport: "Padel",
   university: "Cairo University",
-  logoUrl:
-    "https://images.unsplash.com/photo-1554068865-24cecd4e34b8?auto=format&fit=crop&w=300&q=80",
+  logoUrl: STANDARD_TEAM_LOGO,
   color: "#1D4ED8",
   captainId: "ath-ziad-4",
   captainName: "Ziad Mansour",
@@ -193,8 +223,7 @@ export const SECOND_PARTICIPANT_TEAM: ParticipantTeam = {
       jerseyNumber: 1,
       position: "Right Side / Driver",
       university: "Cairo University",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=200&q=80",
+      avatarUrl: STANDARD_ATHLETE_AVATAR,
       verificationStatus: "verified",
     },
     {
@@ -204,8 +233,7 @@ export const SECOND_PARTICIPANT_TEAM: ParticipantTeam = {
       jerseyNumber: 2,
       position: "Left Side / Smasher",
       university: "Cairo University",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80",
+      avatarUrl: STANDARD_ATHLETE_AVATAR,
       verificationStatus: "verified",
     },
   ],
@@ -275,17 +303,6 @@ export const INITIAL_PARTICIPANT_ALERTS: ParticipantAlert[] = [
     actionText: "View Clearance",
     actionTarget: "profile",
     timestamp: "2 hours ago",
-  },
-  {
-    id: "alert-scout-views",
-    type: "scout_interest",
-    title: "3 Professional Scouts Viewed Your Profile",
-    message:
-      "Scouts from Al Ahly SC Youth Academy, ENPPI Scouting Network, and Pyramids FC monitored your telemetry and highlight reels following your 2 goals against Ain Shams.",
-    severity: "info",
-    actionText: "Check Stats",
-    actionTarget: "profile",
-    timestamp: "Yesterday",
   },
 ]
 

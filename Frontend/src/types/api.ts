@@ -1,0 +1,582 @@
+/**
+ * FNCTN Frontend API Data Contracts & Payload Specifications
+ * Fully aligned with Docs/Technical/api_specifications.md, frontend-data-models.md & db.sql
+ */
+
+import type {
+  CommitteeTournament,
+  LiveMatchControllerState,
+  MatchEvent,
+  MatchPeriod,
+  OrganizerFanService,
+  OrganizerSponsor,
+  PaymentReviewStatus,
+  PlayerReviewItem,
+  RollCallPlayer,
+  RollCallStatus,
+  TeamPaymentItem,
+  TournamentRules,
+} from "./organizer"
+
+import type {
+  AthleteDocument,
+  AthleteProfile,
+  ParticipantAlert,
+  ParticipantTeam,
+  UpcomingMatch,
+  VerificationStatus,
+} from "./participant"
+
+// ============================================================================
+// Global API Transport Models
+// ============================================================================
+
+export interface ApiErrorDetail {
+  loc?: (string | number)[]
+  msg: string
+  type?: string
+}
+
+export interface ApiProblemDetails {
+  detail: string
+  code?: string
+  errors?: ApiErrorDetail[]
+  status?: number
+}
+
+// ============================================================================
+// Domain 1: Public & Showcase
+// ============================================================================
+
+export interface FeaturedTournamentItem {
+  id: string
+  title: string
+  sport: string
+  statusCategory: "live" | "upcoming" | "past"
+  startDate: string
+  endDate: string
+  venue: string
+  city: string
+  coverImageUrl: string
+  teamsCount: number
+  sponsor: {
+    name: string
+    badge: string
+    logoUrl?: string
+  }
+  fanServices: {
+    icon: string
+    label: string
+  }[]
+}
+
+export interface LandingShowcaseResponse {
+  featuredTournaments: FeaturedTournamentItem[]
+}
+
+// ============================================================================
+// Domain 2: Authentication & Onboarding
+// ============================================================================
+
+export type UserRole = "participant" | "organizer" | "university" | "scout" | "admin"
+
+export interface AuthUser {
+  id: string
+  email: string
+  fullName: string
+  role: UserRole
+  universityId?: string | null
+  isOnboardingComplete: boolean
+  avatarUrl?: string
+}
+
+export interface RegisterRequest {
+  email: string
+  password: string
+  fullName?: string
+  role?: UserRole
+}
+
+export interface RegisterResponse {
+  userId: string
+  email: string
+  tempToken: string
+  nextStep: "onboarding"
+}
+
+export interface CheckEmailResponse {
+  email: string
+  exists: boolean
+  available: boolean
+}
+
+export interface AthleteOnboardingRequest {
+  firstName: string
+  lastName: string
+  phoneNumber: string
+  gender: "Male" | "Female"
+  age: number
+  sports: string[]
+  university: string
+  bio?: string
+}
+
+export interface AthleteOnboardingResponse {
+  profileId: string
+  accessToken: string
+  refreshToken: string
+  profile: {
+    firstName: string
+    lastName: string
+    email: string
+    phoneNumber: string
+    gender: "Male" | "Female"
+    age: number
+    sports: string[]
+    university: string
+    bio?: string
+  }
+}
+
+export interface LoginRequest {
+  email: string
+  password: string
+}
+
+export interface LoginResponse {
+  accessToken: string
+  refreshToken: string
+  user: AuthUser
+}
+
+export interface ForgotPasswordRequest {
+  email: string
+}
+
+export interface ForgotPasswordResponse {
+  success: boolean
+  message: string
+}
+
+export interface ResetPasswordRequest {
+  resetToken: string
+  newPassword: string
+}
+
+export interface ResetPasswordResponse {
+  success: boolean
+  message: string
+}
+
+// ============================================================================
+// Domain 3: Participant (Athlete) & Teams
+// ============================================================================
+
+export interface ActiveTeamSummary {
+  id: string
+  name: string
+  code: string
+  membersCount: number
+  verifiedCount: number
+  role?: string
+  isCaptain?: boolean
+}
+
+export interface AthleteDashboardResponse {
+  athlete: {
+    id: string
+    fullName: string
+    university: string
+    verificationStatus: VerificationStatus
+  }
+  upcomingMatches: UpcomingMatch[]
+  activeTeamSummary?: ActiveTeamSummary | null
+  alerts: ParticipantAlert[]
+}
+
+export interface UpdateAthleteProfilePayload {
+  university?: string
+  phone?: string
+  faculty?: string
+  academicYear?: string
+  studentIdNumber?: string
+  nationalIdNumber?: string
+  sports?: string[]
+  primaryPosition?: string
+  jerseyNumber?: number
+  dominantFoot?: "Right" | "Left" | "Both" | "None"
+  heightCm?: number
+  weightKg?: number
+  bio?: string
+  photoUrl?: string
+  studentIdCardUrl?: string
+  nationalIdFrontUrl?: string
+}
+
+export interface DocumentUploadResponse {
+  documentType: "student_id" | "national_id_front" | "national_id_back"
+  fileUrl: string
+  verificationStatus: VerificationStatus
+}
+
+export interface OpenTournamentItem {
+  id: string
+  title: string
+  sport: string
+  dates: string
+  venue: string
+  entryFee: string
+  minTeamSize: number
+  status?: string
+}
+
+export interface TeamsHubResponse {
+  teams: ParticipantTeam[]
+  openTournaments: OpenTournamentItem[]
+}
+
+export interface CreateTeamPayload {
+  name: string
+  sport: string
+  university: string
+  color?: string
+  logoUrl?: string
+}
+
+export interface JoinTeamPayload {
+  code: string
+}
+
+export interface TeamPreview {
+  id: string
+  name: string
+  code: string
+  sport: string
+  university: string
+  logoUrl?: string
+  color?: string
+  captainName?: string
+  membersCount: number
+}
+
+export interface TournamentApplicationPayload {
+  teamId: string
+  captainCertified: boolean
+}
+
+export interface TournamentApplicationResponse {
+  applicationId: string
+  tournamentId: string
+  teamId: string
+  status: "applied" | "approved" | "rejected"
+  submittedAt: string
+}
+
+// ============================================================================
+// Domain 4: Tournament Organizer
+// ============================================================================
+
+export interface OrganizerDashboardTournament {
+  id: string
+  title: string
+  sport: string
+  status: "live" | "upcoming" | "completed"
+  startDate: string
+  endDate: string
+  venue: string
+  enrolledTeamsCount: number
+  maxTeams: number
+  entryFeeEgp: number
+  collectedFeesEgp: number
+  totalExpectedFeesEgp: number
+  pendingVerificationsCount: number
+}
+
+export interface OrganizerDashboardResponse {
+  organizerCommittee: string
+  tournaments: OrganizerDashboardTournament[]
+}
+
+export interface CreateTournamentPayload {
+  title: string
+  sport: string
+  universityLeague: string
+  startDate: string
+  endDate: string
+  venue: string
+  pitchName: string
+  maxTeams: number
+  entryFeeEgp: number
+  paymentInstructions?: string
+}
+
+export interface TournamentSetupData {
+  id: string
+  title: string
+  sport: string
+  rules: TournamentRules
+  sponsors: OrganizerSponsor[]
+  fanServices: OrganizerFanService[]
+}
+
+export interface UpdateTournamentSetupPayload {
+  rules?: TournamentRules
+  sponsors?: OrganizerSponsor[]
+  fanServices?: OrganizerFanService[]
+}
+
+export interface VerificationDeskResponse {
+  tournamentId: string
+  tournamentTitle: string
+  pendingPayments: TeamPaymentItem[]
+  playerCardReviews: PlayerReviewItem[]
+}
+
+export interface PaymentReviewPayload {
+  status: PaymentReviewStatus
+  rejectionReason?: string
+}
+
+export interface PlayerCardReviewPayload {
+  status: "verified" | "rejected"
+  rejectionReason?: string
+}
+
+// Match Day Controller Models
+export interface RollCallUpdatePayload {
+  playerId: string
+  status: RollCallStatus
+}
+
+export interface MatchScoreEventPayload {
+  type: "goal" | "yellow_card" | "red_card" | "substitution"
+  team: "teamA" | "teamB"
+  playerName: string
+  minute: number
+  details?: string
+}
+
+export interface MatchScoreEventResponse {
+  matchId: string
+  scoreA: number
+  scoreB: number
+  eventLoggedId: string
+}
+
+export interface MatchClockUpdatePayload {
+  action: "start" | "pause" | "reset" | "set_period"
+  clockSeconds?: number
+  period?: MatchPeriod
+}
+
+export interface EndMatchPayload {
+  winnerTeamId?: string
+}
+
+// ============================================================================
+// Domain 5: University Admin & Scouting
+// ============================================================================
+
+export interface StudentReviewQueueItem {
+  id: string
+  studentName: string
+  studentAcademicId: string
+  nationalIdNumber: string
+  faculty: string
+  academicYear: string
+  primarySport: string
+  avatarUrl: string
+  studentIdCardUrl: string
+  nationalIdFrontUrl?: string
+  nationalIdBackUrl?: string
+  submittedAt: string
+  status: "pending" | "approved" | "rejected"
+  rejectionReason?: string
+}
+
+export interface StudentIdQueueResponse {
+  universityId: string
+  universityName: string
+  pendingCount: number
+  students: StudentReviewQueueItem[]
+}
+
+export interface StudentClearancePayload {
+  status: "approved" | "rejected"
+  rejectionReason?: string
+}
+
+export interface UniversityTeamMemberItem {
+  studentId: string
+  name: string
+  jerseyNumber: number
+  position: string
+  faculty: string
+  isEnrolledVerified: boolean
+}
+
+export interface UniversityTeamApprovalItem {
+  id: string
+  teamName: string
+  teamLogoUrl: string
+  sport: string
+  targetTournamentTitle: string
+  captainName: string
+  captainEmail: string
+  status: "pending" | "approved" | "rejected"
+  officialPermitCode?: string
+  rejectionReason?: string
+  teamMembers: UniversityTeamMemberItem[]
+}
+
+export interface UniversityTeamsResponse {
+  universityId: string
+  teams: UniversityTeamApprovalItem[]
+}
+
+export interface TeamClearancePayload {
+  status: "approved" | "rejected"
+  officialPermitCode?: string
+  rejectionReason?: string
+}
+
+export interface UniversityDirectoryItem {
+  id: string
+  name: string
+  city?: string
+  logoUrl?: string
+}
+
+export interface UniversityDirectoryResponse {
+  universities: UniversityDirectoryItem[]
+}
+
+export interface UniversityOnboardingRequest {
+  universityId: string
+  universityName: string
+  officialTitle: string
+  department: string
+  officePhone: string
+  officeLocation: string
+}
+
+export interface UniversityOnboardingResponse {
+  success: boolean
+  universityId: string
+  universityName: string
+  officialTitle: string
+  department: string
+  officePhone: string
+  officeLocation: string
+  isOnboardingComplete: boolean
+}
+
+export interface ScoutAthleteItem {
+  id: string
+  fullName: string
+  university: string
+  sport: string
+  primaryPosition: string
+  age: number
+  heightCm?: number
+  dominantFoot?: "Right" | "Left" | "Both"
+  avatarUrl: string
+  stats: {
+    matchesPlayed: number
+    goalsOrPoints: number
+    assists?: number
+    mvpAwards: number
+  }
+  isBookmarked: boolean
+}
+
+export interface TalentDirectoryQuery {
+  sport?: string
+  university?: string
+  position?: string
+  minGoals?: number
+  search?: string
+  page?: number
+  limit?: number
+}
+
+export interface TalentDirectoryResponse {
+  totalAthletesCount: number
+  page: number
+  limit: number
+  athletes: ScoutAthleteItem[]
+}
+
+export interface ScoutBookmarkPayload {
+  athleteId: string
+  notes?: string
+}
+
+// ============================================================================
+// Domain 6: Platform Admin
+// ============================================================================
+
+export interface PlatformMetrics {
+  totalUsersCount: number
+  totalAthletesCount: number
+  totalOrganizersCount: number
+  totalUniversitiesCount: number
+  activeTournamentsCount: number
+  liveMatchesNowCount: number
+  totalFeesProcessedEgp: number
+}
+
+export interface SystemHealthTelemetry {
+  databaseStatus: "healthy" | "degraded" | "down"
+  storageStatus: "healthy" | "degraded" | "down"
+  apiLatencyMs: number
+}
+
+export interface AuditLogItem {
+  id: string
+  eventType: string
+  description: string
+  actorEmail: string
+  timestamp: string
+}
+
+export interface AdminDashboardResponse {
+  metrics: PlatformMetrics
+  systemHealth: SystemHealthTelemetry
+  recentActivity: AuditLogItem[]
+}
+
+export interface AdminUserItem {
+  id: string
+  email: string
+  fullName: string
+  role: UserRole
+  universityName?: string
+  status: "active" | "suspended" | "pending_approval"
+  createdAt: string
+  lastLoginAt?: string
+}
+
+export interface UserManagementQuery {
+  page?: number
+  limit?: number
+  role?: UserRole
+  status?: "active" | "suspended" | "pending_approval"
+  search?: string
+}
+
+export interface UserManagementResponse {
+  totalUsersCount: number
+  page: number
+  limit: number
+  users: AdminUserItem[]
+}
+
+export interface UpdateUserRolePayload {
+  role: UserRole
+}
+
+export interface UpdateUserStatusPayload {
+  status: "active" | "suspended"
+  reason?: string
+}

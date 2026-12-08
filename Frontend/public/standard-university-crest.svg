@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="100%" height="100%">
+  <defs>
+    <linearGradient id="univSealBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E1E24"/>
+      <stop offset="50%" stop-color="#121216"/>
+      <stop offset="100%" stop-color="#08080A"/>
+    </linearGradient>
+    <linearGradient id="univCrimson" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D31820"/>
+      <stop offset="50%" stop-color="#A60E13"/>
+      <stop offset="100%" stop-color="#73090E"/>
+    </linearGradient>
+    <linearGradient id="univGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="50%" stop-color="#D4AF37"/>
+      <stop offset="100%" stop-color="#996515"/>
+    </linearGradient>
+    <radialGradient id="univGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#A60E13" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#A60E13" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Background Base Container -->
+  <rect width="200" height="200" rx="40" fill="#0A0A0C"/>
+  <rect width="198" height="198" x="1" y="1" rx="39" fill="none" stroke="#222228" stroke-width="2"/>
+  <circle cx="100" cy="100" r="85" fill="url(#univGlow)"/>
+
+  <!-- Outer Seal Ring -->
+  <circle cx="100" cy="100" r="84" fill="none" stroke="url(#univGold)" stroke-width="2"/>
+  <circle cx="100" cy="100" r="80" fill="url(#univCrimson)"/>
+
+  <!-- Beaded Inner Ring -->
+  <circle cx="100" cy="100" r="76" fill="none" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="1.5" stroke-dasharray="3 3"/>
+  <circle cx="100" cy="100" r="66" fill="url(#univSealBg)" stroke="url(#univGold)" stroke-width="2"/>
+
+  <!-- Academic Classical Temple / Pillars of Higher Education -->
+  <!-- Pediment (Roof Triangle) -->
+  <polygon points="100,52 64,68 136,68" fill="url(#univGold)"/>
+  <rect x="62" y="68" width="76" height="4" rx="1" fill="#FFFFFF" opacity="0.9"/>
+
+  <!-- 4 Pillars -->
+  <rect x="68" y="74" width="7" height="34" rx="1" fill="url(#univGold)"/>
+  <rect x="85" y="74" width="7" height="34" rx="1" fill="url(#univGold)"/>
+  <rect x="108" y="74" width="7" height="34" rx="1" fill="url(#univGold)"/>
+  <rect x="125" y="74" width="7" height="34" rx="1" fill="url(#univGold)"/>
+
+  <!-- Plinth (Temple Base) -->
+  <rect x="62" y="108" width="76" height="5" rx="1.5" fill="#FFFFFF" opacity="0.9"/>
+  <rect x="58" y="113" width="84" height="4" rx="1" fill="url(#univGold)"/>
+
+  <!-- Open Book of Knowledge in Center -->
+  <g transform="translate(84, 82)">
+    <path d="M16 18 C10 14 3 15 0 17 L0 31 C3 29 10 28 16 32 C22 28 29 29 32 31 L32 17 C29 15 22 14 16 18 Z" 
+          fill="#1E1E24" 
+          stroke="url(#univGold)" 
+          stroke-width="1.5"/>
+    <line x1="16" y1="18" x2="16" y2="32" stroke="url(#univGold)" stroke-width="1.5"/>
+  </g>
+
+  <!-- Laurel Wreath Leaves (Left and Right) -->
+  <g fill="url(#univGold)" opacity="0.85">
+    <!-- Left Wreath -->
+    <ellipse cx="48" cy="80" rx="3.5" ry="6" transform="rotate(-30 48 80)"/>
+    <ellipse cx="44" cy="94" rx="3.5" ry="6" transform="rotate(-15 44 94)"/>
+    <ellipse cx="45" cy="108" rx="3.5" ry="6" transform="rotate(10 45 108)"/>
+    <ellipse cx="51" cy="122" rx="3.5" ry="6" transform="rotate(35 51 122)"/>
+    <!-- Right Wreath -->
+    <ellipse cx="152" cy="80" rx="3.5" ry="6" transform="rotate(30 152 80)"/>
+    <ellipse cx="156" cy="94" rx="3.5" ry="6" transform="rotate(15 156 94)"/>
+    <ellipse cx="155" cy="108" rx="3.5" ry="6" transform="rotate(-10 155 108)"/>
+    <ellipse cx="149" cy="122" rx="3.5" ry="6" transform="rotate(-35 149 122)"/>
+  </g>
+
+  <!-- Lower Ribbon / Directorate Seal Text -->
+  <rect x="42" y="132" width="116" height="18" rx="9" fill="#A60E13" stroke="url(#univGold)" stroke-width="1"/>
+  <text x="100" y="144" text-anchor="middle" font-family="'JetBrains Mono', monospace, sans-serif" font-size="7.5" font-weight="900" fill="#FFFFFF" letter-spacing="1">UNIVERSITY SEAL</text>
+  <text x="100" y="162" text-anchor="middle" font-family="'JetBrains Mono', monospace, sans-serif" font-size="6.5" font-weight="700" fill="#8E8E93" letter-spacing="0.8">DIRECTORATE OF ATHLETICS</text>
+</svg>

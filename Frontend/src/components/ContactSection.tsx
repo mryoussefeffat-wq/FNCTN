@@ -1,4 +1,5 @@
 import { useState } from "react"
+import emailjs from "@emailjs/browser"
 
 export default function ContactSection() {
   const [formData, setFormData] = useState({
@@ -9,13 +10,50 @@ export default function ContactSection() {
     message: "",
   })
   const [submitted, setSubmitted] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!formData.fullName.trim() || !formData.email.trim() || !formData.message.trim()) {
       return
     }
-    setSubmitted(true)
+
+    const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID
+    const templateId = import.meta.env.VITE_EMAILJS_TEMPLATE_ID
+    const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY
+
+    if (!serviceId || !templateId || !publicKey) {
+      console.error("EmailJS environment variables are missing.")
+      setErrorMessage("Configuration error: EmailJS environment variables are missing.")
+      return
+    }
+
+    setIsSubmitting(true)
+    setErrorMessage(null)
+
+    const templateParams = {
+      from_name: formData.fullName,
+      user_name: formData.fullName,
+      fullName: formData.fullName,
+      from_email: formData.email,
+      user_email: formData.email,
+      email: formData.email,
+      reply_to: formData.email,
+      university: formData.university || "N/A",
+      category: formData.category,
+      message: formData.message,
+    }
+
+    try {
+      await emailjs.send(serviceId, templateId, templateParams, publicKey)
+      setSubmitted(true)
+    } catch (error) {
+      console.error("Failed to send message via EmailJS:", error)
+      setErrorMessage("Failed to send your message. Please try again or reach out directly via support@fnctn.sports.eg.")
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   function handleReset() {
@@ -27,6 +65,7 @@ export default function ContactSection() {
       message: "",
     })
     setSubmitted(false)
+    setErrorMessage(null)
   }
 
   return (
@@ -152,7 +191,7 @@ export default function ContactSection() {
                   Send Us a Message
                 </h3>
                 <p className="text-xs text-white/70 mt-1 font-normal">
-                  Fill in your details below and our tournament coordination committee will respond within 24 hours.
+                  Fill in your details below and our tournament coordination committee will respond within 72 hours.
                 </p>
 
                 <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4">
@@ -255,27 +294,39 @@ export default function ContactSection() {
                     />
                   </div>
 
+                  {/* Error Alert */}
+                  {errorMessage && (
+                    <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
+                      {errorMessage}
+                    </div>
+                  )}
+
                   {/* Submit Button */}
                   <div className="mt-2 flex items-center justify-between border-t border-[#1F1F24] pt-3">
                     <span className="text-[11px] font-mono text-[#8E8E93]">
-                      Response within 24 hours guaranteed.
+                      Response within 72 hours guaranteed.
                     </span>
 
                     <button
                       type="submit"
-                      className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
+                      disabled={isSubmitting}
+                      className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <span>Send Message</span>
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                      >
-                        <path d="M5 12h14M12 5l7 7-7 7" />
-                      </svg>
+                      <span>{isSubmitting ? "Sending..." : "Send Message"}</span>
+                      {isSubmitting ? (
+                        <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                      ) : (
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                        >
+                          <path d="M5 12h14M12 5l7 7-7 7" />
+                        </svg>
+                      )}
                     </button>
                   </div>
                 </form>
@@ -295,9 +346,9 @@ export default function ContactSection() {
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="mt-6 rounded-xl border border-[#1F1F24] bg-[#000000] px-5 py-2.5 font-mono text-xs font-bold uppercase text-white hover:border-[#A60E13] hover:text-[#A60E13] transition cursor-pointer"
+                  className="mt-6 rounded-xl border border-[#1F1F24] bg-[#000000] px-6 py-2.5 font-mono text-xs font-bold uppercase text-white hover:border-[#A60E13] hover:text-[#A60E13] transition cursor-pointer"
                 >
-                  Send Another Message
+                  Okay
                 </button>
               </div>
             )}

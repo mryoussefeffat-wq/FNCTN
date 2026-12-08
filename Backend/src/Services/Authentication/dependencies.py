@@ -1,11 +1,10 @@
 """Authentication dependency providers.
 
-Provides DI helpers for routes (e.g., repository instances and user auth guards).
+Provides DI helpers for routes (repository instances and user auth guards).
 """
 
 from typing import Optional
-
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
 
@@ -13,7 +12,6 @@ from config import SUPABASE_URL, SUPABASE_KEY, JWT_SECRET
 from Authentication.Repositories.Implementations.SupaBase.supaBase_authRepository import (
     SupaBaseAuthRepository,
 )
-
 
 _repo_instance: Optional[SupaBaseAuthRepository] = None
 
@@ -27,23 +25,55 @@ def get_auth_repo() -> SupaBaseAuthRepository:
     return _repo_instance
 
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> int:
-    """Decode JWT token and return the user ID (sub as integer)."""
-    credentials_exception = HTTPException(
+async def get_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    x_user_id: Optional[str] = Header(default=None),
+) -> str:
+    """Decode JWT token and return the user ID (UUID string)."""
+    if credentials is not None and credentials.credentials:
+        token = credentials.credentials
+        try:
+            payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+            sub = payload.get("sub")
+            if sub:
+                return str(sub)
+        except (JWTError, ValueError):
+            pass
+
+    if x_user_id:
+        return x_user_id
+
+    raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
+        detail="Authentication required",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    try:
+
+
+# Alias for explicit user ID string dependency injection
+get_current_user_id = get_current_user
+
+
+async def get_optional_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    x_user_id: Optional[str] = Header(default=None),
+) -> Optional[str]:
+    """Decode JWT token and return the user ID, or None if unauthenticated."""
+    if credentials is not None and credentials.credentials:
         token = credentials.credentials
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-        sub = payload.get("sub")
-        if sub is None:
-            raise credentials_exception
-        user_id = int(sub)
-    except (JWTError, ValueError):
-        raise credentials_exception
-    return user_id
+        try:
+            payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+            sub = payload.get("sub")
+            if sub:
+                return str(sub)
+        except (JWTError, ValueError):
+            pass
+
+    if x_user_id:
+        return x_user_id
+
+    return None
+

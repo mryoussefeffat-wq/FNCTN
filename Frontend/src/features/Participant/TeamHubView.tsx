@@ -3,6 +3,7 @@ import type {
   ParticipantTeam,
   TeamTournamentApplication,
 } from "../../types/participant"
+import type { CreateTeamPayload, OpenTournamentItem } from "../../types/api"
 import CreateTeamModal from "./components/CreateTeamModal"
 import JoinTeamModal from "./components/JoinTeamModal"
 import TournamentApplyModal from "./components/TournamentApplyModal"
@@ -11,25 +12,36 @@ import TeamCard from "./components/TeamCard"
 
 interface TeamHubViewProps {
   teams: ParticipantTeam[]
+  openTournaments?: OpenTournamentItem[]
   userUniversity: string
   userName: string
   userId: string
+  athleteVerificationStatus?: "verified" | "under_review" | "action_required" | "not_uploaded"
   onAddTeam: (team: ParticipantTeam) => void
+  onJoinTeamCode?: (code: string) => Promise<ParticipantTeam | null>
+  onCreateTeamPayload?: (payload: CreateTeamPayload) => Promise<ParticipantTeam | null>
   onLeaveTeam: (teamId: string) => void
+  onApplyTournamentPayload?: (tournamentId: string, teamId: string) => Promise<boolean>
   onUpdateTeam: (team: ParticipantTeam) => void
   onNavigateToProfile: () => void
 }
 
 export default function TeamHubView({
   teams,
+  openTournaments,
   userUniversity,
   userName,
   userId,
+  athleteVerificationStatus,
   onAddTeam,
+  onJoinTeamCode,
+  onCreateTeamPayload,
   onLeaveTeam,
+  onApplyTournamentPayload,
   onUpdateTeam,
   onNavigateToProfile,
 }: TeamHubViewProps) {
+
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [joinModalOpen, setJoinModalOpen] = useState(false)
   const [selectedTeamForApply, setSelectedTeamForApply] = useState<ParticipantTeam | null>(null)
@@ -51,13 +63,13 @@ export default function TeamHubView({
       <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-[#1F1F24] pb-5 gap-4">
         <div>
           <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#A60E13]">
-            Collegiate Roster Hub
+            Collegiate Team Hub
           </span>
           <h1 className="mt-1 font-sans font-bold text-2xl sm:text-3xl text-white">
-            Team Hub &amp; Roster Management
+            Team Hub &amp; Management
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[#8E8E93]">
-            Manage your enrolled university teams, join rosters via QR or code, and apply to tournaments.
+            Manage your enrolled university teams, join teams via QR or code, and apply to tournaments.
           </p>
         </div>
 
@@ -93,7 +105,7 @@ export default function TeamHubView({
               No Teams Joined Yet
             </h2>
             <p className="mt-2 text-xs sm:text-sm text-[#8E8E93] leading-relaxed">
-              You are currently registered as an independent student-athlete. To enter official university tournaments, join an existing campus roster or establish a new team.
+              You are currently registered as an independent student-athlete. To enter official university tournaments, join an existing campus team or establish a new team.
             </p>
           </div>
 
@@ -181,7 +193,9 @@ export default function TeamHubView({
         userUniversity={userUniversity}
         userName={userName}
         userId={userId}
+        athleteVerificationStatus={athleteVerificationStatus}
         onCreateTeam={(newTeam) => onAddTeam(newTeam)}
+        onCreateTeamPayload={onCreateTeamPayload}
       />
 
       {/* 2. Join Team Modal (with QR Scanner + Code input) */}
@@ -191,8 +205,11 @@ export default function TeamHubView({
         userUniversity={userUniversity}
         userName={userName}
         userId={userId}
+        athleteVerificationStatus={athleteVerificationStatus}
         onJoinTeam={(joinedTeam) => onAddTeam(joinedTeam)}
+        onJoinTeamCode={onJoinTeamCode}
       />
+
 
       {/* 3. Tournament Application Modal */}
       {selectedTeamForApply && (
@@ -200,7 +217,9 @@ export default function TeamHubView({
           isOpen={!!selectedTeamForApply}
           onClose={() => setSelectedTeamForApply(null)}
           team={selectedTeamForApply}
+          tournaments={openTournaments}
           onApplyTournament={handleAddApplication}
+          onApplyTournamentPayload={onApplyTournamentPayload}
         />
       )}
 

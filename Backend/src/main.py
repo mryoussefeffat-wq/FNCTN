@@ -49,8 +49,25 @@ app.add_middleware(
 
 # Register routers
 from Services.Authentication.Routes.authRoutes import router as auth_router
+from Services.Public.Routes.publicRoutes import router as public_router
+from Services.Athlete.Routes.athleteRoutes import router as athlete_router
+from Services.Teams.Routes.teamRoutes import router as team_router
+from Services.Organizer.Routes.organizerRoutes import router as organizer_router
+from Services.University.Routes.universityRoutes import router as university_router
+from Services.Scouting.Routes.scoutRoutes import router as scout_router
+from Services.Admin.Routes.adminRoutes import router as admin_router
 
-app.include_router(auth_router)
+
+app.include_router(auth_router, prefix="/api")
+app.include_router(public_router, prefix="/api")
+app.include_router(athlete_router, prefix="/api")
+app.include_router(team_router, prefix="/api")
+app.include_router(organizer_router, prefix="/api")
+app.include_router(university_router, prefix="/api")
+app.include_router(scout_router, prefix="/api")
+app.include_router(admin_router, prefix="/api")
+
+
 
 
 @app.on_event("startup")
@@ -95,6 +112,18 @@ async def hello_world():
 @app.get("/")
 async def test_api():
     return {"message": "BestBy API is running 🚀"}
+
+
+from fastapi.responses import JSONResponse
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request, exc):
+    import traceback
+    traceback.print_exc()
+    return JSONResponse(
+        status_code=500,
+        content={"detail": str(exc), "traceback": traceback.format_exc()},
+    )
 
 
 if __name__ == "__main__":

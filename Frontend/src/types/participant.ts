@@ -35,7 +35,7 @@ export interface AthleteProfile {
   sports: string[]
   primaryPosition: string
   jerseyNumber: number
-  dominantFoot: "Right" | "Left" | "Both"
+  dominantFoot: "Right" | "Left" | "Both" | "None"
   heightCm: number
   weightKg: number
   bio: string

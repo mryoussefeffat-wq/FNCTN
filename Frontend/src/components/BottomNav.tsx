@@ -21,7 +21,7 @@ const icons: Record<NavTab, ReactNode> = {
   ),
 }
 
-function NavIcon({ name, active }: { name: NavTab active?: boolean }) {
+function NavIcon({ name, active }: { name: NavTab; active?: boolean }) {
   return (
     <svg
       width="22"

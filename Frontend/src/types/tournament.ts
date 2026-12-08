@@ -20,7 +20,7 @@ export interface TournamentSponsor {
 export interface TournamentEvent {
   id: string
   title: string
-  sport: "Football" | "Basketball" | "Padel" | "Track & Field"
+  sport: "Football" | "Basketball" | "Padel" | "Track & Field" | (string & {})
   statusCategory: EventStatusTab
   date: string
   venue: string

@@ -1,10 +1,13 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import type { AthleteProfile, AthleteDocument } from "../../types/participant"
 import IdUploadDropzone from "./components/IdUploadDropzone"
 
 interface ProfileSettingsViewProps {
   athlete: AthleteProfile
-  onSaveProfile: (updated: AthleteProfile) => void
+  onSaveProfile: (updated: AthleteProfile) => Promise<AthleteProfile | void> | AthleteProfile | void
+  onUploadDoc?: (file: File, documentType: "student_id" | "national_id") => Promise<unknown>
+  isSaving?: boolean
+  isUploading?: boolean
 }
 
 const EGYPTIAN_UNIVERSITIES = [
@@ -36,9 +39,24 @@ const POPULAR_SPORTS = [
 export default function ProfileSettingsView({
   athlete,
   onSaveProfile,
+  onUploadDoc,
+  isSaving = false,
+  isUploading = false,
 }: ProfileSettingsViewProps) {
   const [form, setForm] = useState<AthleteProfile>(athlete)
   const [savedSuccess, setSavedSuccess] = useState(false)
+
+  const universityOptions =
+    form.university && !EGYPTIAN_UNIVERSITIES.includes(form.university)
+      ? [form.university, ...EGYPTIAN_UNIVERSITIES]
+      : EGYPTIAN_UNIVERSITIES
+
+  // Synchronize form when athlete ID changes or initial profile loads from empty state
+  useEffect(() => {
+    if (athlete.id && (form.id !== athlete.id || !form.email)) {
+      setForm(athlete)
+    }
+  }, [athlete, form.id, form.email])
 
   function handleChange(
     field: keyof AthleteProfile,
@@ -50,12 +68,19 @@ export default function ProfileSettingsView({
     }))
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    onSaveProfile(form)
-    setSavedSuccess(true)
-    setTimeout(() => setSavedSuccess(false), 3500)
-    window.scrollTo({ top: 0, behavior: "smooth" })
+    try {
+      const saved = await onSaveProfile(form)
+      if (saved) {
+        setForm(saved)
+      }
+      setSavedSuccess(true)
+      setTimeout(() => setSavedSuccess(false), 3500)
+      window.scrollTo({ top: 0, behavior: "smooth" })
+    } catch (err) {
+      console.error("Save profile error:", err)
+    }
   }
 
   return (
@@ -107,6 +132,7 @@ export default function ProfileSettingsView({
               documentType="student_id"
               doc={form.studentIdDoc}
               onUpdateDoc={(newDoc) => handleChange("studentIdDoc", newDoc)}
+              onUploadFile={(file, type) => (onUploadDoc ? onUploadDoc(file, type) : Promise.resolve())}
             />
 
             {/* National ID Uploader */}
@@ -116,6 +142,7 @@ export default function ProfileSettingsView({
               documentType="national_id"
               doc={form.nationalIdDoc}
               onUpdateDoc={(newDoc) => handleChange("nationalIdDoc", newDoc)}
+              onUploadFile={(file, type) => (onUploadDoc ? onUploadDoc(file, type) : Promise.resolve())}
             />
           </div>
 
@@ -145,11 +172,16 @@ export default function ProfileSettingsView({
                 University Institution *
               </label>
               <select
-                value={form.university}
+                value={form.university || ""}
                 onChange={(e) => handleChange("university", e.target.value)}
                 className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white focus:border-[#A60E13] focus:outline-none transition cursor-pointer"
               >
-                {EGYPTIAN_UNIVERSITIES.map((u) => (
+                {!form.university && (
+                  <option value="" disabled className="bg-[#000000] text-[#8E8E93]">
+                    Select University
+                  </option>
+                )}
+                {universityOptions.map((u) => (
                   <option key={u} value={u} className="bg-[#000000] text-white">
                     {u}
                   </option>
@@ -175,10 +207,11 @@ export default function ProfileSettingsView({
                 Academic Year *
               </label>
               <select
-                value={form.academicYear}
+                value={form.academicYear || "None"}
                 onChange={(e) => handleChange("academicYear", e.target.value)}
                 className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white focus:border-[#A60E13] focus:outline-none transition cursor-pointer"
               >
+                <option value="None">None</option>
                 <option value="Freshman (Year 1)">Freshman (Year 1)</option>
                 <option value="Sophomore (Year 2)">Sophomore (Year 2)</option>
                 <option value="Junior (Year 3)">Junior (Year 3)</option>
@@ -248,9 +281,15 @@ export default function ProfileSettingsView({
                 type="number"
                 min="0"
                 max="99"
-                value={form.jerseyNumber}
-                onChange={(e) => handleChange("jerseyNumber", parseInt(e.target.value) || 0)}
-                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white focus:border-[#A60E13] focus:outline-none transition font-mono"
+                value={form.jerseyNumber !== null && form.jerseyNumber !== undefined ? form.jerseyNumber : ""}
+                onChange={(e) =>
+                  handleChange(
+                    "jerseyNumber",
+                    e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0
+                  )
+                }
+                placeholder="e.g. 9"
+                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white placeholder-[#8E8E93]/60 focus:border-[#A60E13] focus:outline-none transition font-mono"
               />
             </div>
 
@@ -259,12 +298,13 @@ export default function ProfileSettingsView({
                 Dominant Foot / Hand
               </label>
               <select
-                value={form.dominantFoot}
+                value={form.dominantFoot || "None"}
                 onChange={(e) =>
-                  handleChange("dominantFoot", e.target.value as "Right" | "Left" | "Both")
+                  handleChange("dominantFoot", e.target.value as "Right" | "Left" | "Both" | "None")
                 }
                 className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white focus:border-[#A60E13] focus:outline-none transition cursor-pointer"
               >
+                <option value="None">None</option>
                 <option value="Right">Right</option>
                 <option value="Left">Left</option>
                 <option value="Both">Both (Ambidextrous)</option>
@@ -277,9 +317,15 @@ export default function ProfileSettingsView({
               </label>
               <input
                 type="number"
-                value={form.heightCm}
-                onChange={(e) => handleChange("heightCm", parseInt(e.target.value) || 0)}
-                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white focus:border-[#A60E13] focus:outline-none transition font-mono"
+                value={form.heightCm !== null && form.heightCm !== undefined && form.heightCm !== 0 ? form.heightCm : ""}
+                onChange={(e) =>
+                  handleChange(
+                    "heightCm",
+                    e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0
+                  )
+                }
+                placeholder="e.g. 180"
+                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white placeholder-[#8E8E93]/60 focus:border-[#A60E13] focus:outline-none transition font-mono"
               />
             </div>
 
@@ -289,9 +335,15 @@ export default function ProfileSettingsView({
               </label>
               <input
                 type="number"
-                value={form.weightKg}
-                onChange={(e) => handleChange("weightKg", parseInt(e.target.value) || 0)}
-                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white focus:border-[#A60E13] focus:outline-none transition font-mono"
+                value={form.weightKg !== null && form.weightKg !== undefined && form.weightKg !== 0 ? form.weightKg : ""}
+                onChange={(e) =>
+                  handleChange(
+                    "weightKg",
+                    e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0
+                  )
+                }
+                placeholder="e.g. 75"
+                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white placeholder-[#8E8E93]/60 focus:border-[#A60E13] focus:outline-none transition font-mono"
               />
             </div>
 
@@ -301,7 +353,7 @@ export default function ProfileSettingsView({
               </label>
               <input
                 type="tel"
-                value={form.phone}
+                value={form.phone || ""}
                 onChange={(e) => handleChange("phone", e.target.value)}
                 placeholder="+20 100 554 9922"
                 className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white placeholder-[#8E8E93]/60 focus:border-[#A60E13] focus:outline-none transition font-mono"
@@ -326,24 +378,34 @@ export default function ProfileSettingsView({
         {/* Action Controls */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
           <p className="font-mono text-xs text-[#8E8E93]">
-            Changes synchronize across your official tournament roster.
+            Changes synchronize across your official tournament team.
           </p>
 
           <button
             type="submit"
-            className="flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-8 py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-xl shadow-[#A60E13]/30 cursor-pointer"
+            disabled={isSaving}
+            className="flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-8 py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-xl shadow-[#A60E13]/30 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <span>Save Profile &amp; Documents</span>
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-            >
-              <path d="M5 13l4 4L19 7" />
-            </svg>
+            {isSaving ? (
+              <>
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                <span>Saving Profile...</span>
+              </>
+            ) : (
+              <>
+                <span>Save Profile &amp; Documents</span>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                >
+                  <path d="M5 13l4 4L19 7" />
+                </svg>
+              </>
+            )}
           </button>
         </div>
       </form>

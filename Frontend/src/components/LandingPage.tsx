@@ -5,14 +5,16 @@ import LiveMatchModal from "./LiveMatchModal"
 import TournamentHubModal from "./TournamentHubModal"
 import ContactSection from "./ContactSection"
 import { scrollToElement } from "../utils/formatters"
-import { TOURNAMENTS, CORPORATE_SPONSORS } from "../utils/constants"
+import { CORPORATE_SPONSORS } from "../utils/constants"
 import type { TournamentEvent, EventStatusTab } from "../types/tournament"
+import { useLandingShowcase } from "../hooks/useLandingShowcase"
 
 interface LandingPageProps {
   onEnterApp: () => void
   onSignUpAthlete: () => void
   onOpenFanHub?: (tournamentId?: string, matchId?: string) => void
   onOpenOrganizerPortal?: () => void
+  onOpenUniversityPortal?: () => void
 }
 
 export default function LandingPage({
@@ -20,6 +22,7 @@ export default function LandingPage({
   onSignUpAthlete,
   onOpenFanHub,
   onOpenOrganizerPortal,
+  onOpenUniversityPortal,
 }: LandingPageProps) {
   const [statusTab, setStatusTab] = useState<EventStatusTab>("upcoming")
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -30,13 +33,15 @@ export default function LandingPage({
   const [selectedTournament, setSelectedTournament] =
     useState<TournamentEvent | null>(null)
 
-  // Featured tournament for hero: current/ongoing if available, otherwise upcoming
-  const featuredTournament =
-    TOURNAMENTS.find((t) => t.statusCategory === "live") ||
-    TOURNAMENTS.find((t) => t.statusCategory === "upcoming") ||
-    TOURNAMENTS[0]
+  // Consume dynamic tournament showcase from GET /api/public/landing via Tier C 10-minute cache hook
+  const {
+    tournaments,
+    featuredHeroTournament: featuredTournament,
+    loading: isShowcaseLoading,
+    isInitialLoading,
+  } = useLandingShowcase()
 
-  const filteredEvents = TOURNAMENTS.filter(
+  const filteredEvents = tournaments.filter(
     (e) => e.statusCategory === statusTab,
   )
 
@@ -106,14 +111,16 @@ export default function LandingPage({
             >
               Contact Us
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenFanHub?.()}
-              className="flex items-center gap-1.5 rounded-lg border border-[#A60E13]/50 bg-[#A60E13]/10 px-3 py-1 text-xs font-semibold uppercase text-white hover:bg-[#A60E13] transition cursor-pointer"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#A60E13] animate-pulse" />
-              <span>Fan Hub</span>
-            </button>
+            {onOpenFanHub && (
+              <button
+                type="button"
+                onClick={() => onOpenFanHub()}
+                className="flex items-center gap-1.5 rounded-lg border border-[#A60E13]/50 bg-[#A60E13]/10 px-3 py-1 text-xs font-semibold uppercase text-white hover:bg-[#A60E13] transition cursor-pointer"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[#A60E13] animate-pulse" />
+                <span>Fan Hub</span>
+              </button>
+            )}
           </nav>
 
           {/* Action CTA: Only the single button with text 'Athlete Sign Up' in brand red #A60E13 */}
@@ -209,17 +216,19 @@ export default function LandingPage({
               >
                 Contact Us
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false)
-                  onOpenFanHub?.()
-                }}
-                className="flex min-h-[44px] items-center gap-2 text-left text-base font-semibold text-white cursor-pointer"
-              >
-                <span className="h-2 w-2 rounded-full bg-[#A60E13] animate-pulse" />
-                <span>Fan Hub (Live &amp; Tickets)</span>
-              </button>
+              {onOpenFanHub && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    onOpenFanHub()
+                  }}
+                  className="flex min-h-[44px] items-center gap-2 text-left text-base font-semibold text-white cursor-pointer"
+                >
+                  <span className="h-2 w-2 rounded-full bg-[#A60E13] animate-pulse" />
+                  <span>Fan Hub (Live &amp; Tickets)</span>
+                </button>
+              )}
 
               <div className="mt-4 border-t border-[#1F1F24] pt-4">
                 <button
@@ -277,16 +286,15 @@ export default function LandingPage({
 
               {/* Main Headline */}
               <h1 className="mt-5 sm:mt-6 font-sans font-black text-3xl leading-[1.08] text-white sm:text-5xl md:text-6xl lg:text-7xl">
-                WELCOME TO <br />
-                <span className="text-[#A60E13]">FNCTN</span> SPORTS. <br />
-                COMPETE. SCOUT. WIN.
+                COLLEGE SPORTS, <br />
+                <span className="text-[#A60E13]">REDEFINED.</span> <br />
+                COMPETE. CHEER. GET SCOUTED.
               </h1>
 
               <p className="mt-4 sm:mt-6 max-w-xl text-sm leading-relaxed text-white/80 sm:text-base sm:leading-relaxed lg:text-lg font-normal">
-                The premier digital home for Egyptian university sports
-                tournaments. Follow live collegiate matches, track tournament
-                fixtures and fan zones, and discover university athletic talent
-                scouted for the pros.
+                The ultimate arena for Egyptian university sports. Follow live
+                tournament standings, hit the fan zones, and watch campus
+                athletes become national stars.
               </p>
 
               {/* Primary Call to Action Buttons */}
@@ -312,136 +320,126 @@ export default function LandingPage({
                 <button
                   type="button"
                   onClick={() => onOpenFanHub ? onOpenFanHub() : handleNavClick("events")}
-                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#A60E13]/50 bg-[#A60E13]/10 px-6 py-3.5 font-mono text-xs font-bold uppercase tracking-widest text-white backdrop-blur-md transition hover:bg-[#A60E13] cursor-pointer active:scale-95"
+                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#1F1F24] bg-[#0A0A0A]/90 px-6 py-3.5 font-mono text-xs font-bold uppercase tracking-widest text-white backdrop-blur-md transition hover:border-[#A60E13] hover:text-[#A60E13] cursor-pointer active:scale-95"
                 >
-                  <span>Follow Live Matches (Fan Hub)</span>
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#A60E13] animate-ping" />
+                  <span>{onOpenFanHub ? "Follow Live Matches (Fan Hub)" : "Explore Tournament Schedule"}</span>
+                  {onOpenFanHub && <span className="h-1.5 w-1.5 rounded-full bg-[#A60E13] animate-ping" />}
                 </button>
               </div>
 
-              {/* Quick Tournament Status Indicator */}
-              <div className="mt-5 sm:mt-6 flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-[#8E8E93]">
-                <span className="font-mono text-[#A60E13] font-bold">
-                  {featuredTournament.statusCategory === "live"
-                    ? "🔴 Active Tournament"
-                    : "📅 Next Upcoming Tournament"}
-                </span>
-                <span>·</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenFanHub
-                      ? onOpenFanHub(featuredTournament.id)
-                      : openTournamentHub(featuredTournament)
-                  }
-                  className="font-mono text-white underline decoration-[#A60E13] hover:text-[#A60E13] cursor-pointer min-h-[36px] flex items-center"
-                >
-                  {featuredTournament.title} →
-                </button>
-              </div>
             </div>
 
             {/* Hero Current / Upcoming Tournament Showcase Card */}
             <div className="lg:col-span-5">
-              <div className="relative mx-auto max-w-md overflow-hidden rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A]/95 p-4 sm:p-6 shadow-2xl backdrop-blur-2xl">
-                {/* Top Status Header */}
-                <div className="flex items-center justify-between border-b border-[#1F1F24] pb-3 sm:pb-3.5">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#A60E13]">
-                    {featuredTournament.statusCategory === "live" ? (
-                      <>
-                        <span className="h-2 w-2 rounded-full bg-[#A60E13] animate-pulse" />
-                        <span>Current Tournament · Active Now</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>📅 Next Upcoming Tournament</span>
-                      </>
+              {isInitialLoading ? (
+                <div className="relative mx-auto max-w-md overflow-hidden rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A]/95 p-4 sm:p-6 shadow-2xl backdrop-blur-2xl animate-pulse">
+                  <div className="flex items-center justify-between border-b border-[#1F1F24] pb-3 sm:pb-3.5">
+                    <div className="h-4 w-40 rounded bg-[#1F1F24]" />
+                    <div className="h-4 w-16 rounded bg-[#1F1F24]" />
+                  </div>
+                  <div className="mt-3.5 h-36 w-full rounded-xl bg-[#141418]" />
+                  <div className="mt-3.5 space-y-2">
+                    <div className="h-5 w-3/4 rounded bg-[#1F1F24]" />
+                    <div className="h-3 w-1/2 rounded bg-[#1A1A20]" />
+                    <div className="h-3 w-2/3 rounded bg-[#1A1A20]" />
+                  </div>
+                  <div className="mt-3 border-t border-[#1F1F24] pt-2.5">
+                    <div className="h-4 w-1/3 rounded bg-[#1F1F24]" />
+                  </div>
+                  <div className="mt-3 h-12 w-full rounded-xl bg-[#141418]" />
+                  <div className="mt-3.5 h-11 w-full rounded-xl bg-[#1F1F24]" />
+                </div>
+              ) : (
+                <div className="relative mx-auto max-w-md overflow-hidden rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A]/95 p-4 sm:p-6 shadow-2xl backdrop-blur-2xl">
+                  {/* Top Status Header */}
+                  <div className="flex items-center justify-between border-b border-[#1F1F24] pb-3 sm:pb-3.5">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#A60E13]">
+                      {featuredTournament.statusCategory === "live" ? (
+                        <>
+                          <span className="h-2 w-2 rounded-full bg-[#A60E13] animate-pulse" />
+                          <span>Current Tournament · Active Now</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>📅 Next Upcoming Tournament</span>
+                        </>
+                      )}
+                    </span>
+                    <span className="rounded bg-[#000000] border border-[#1F1F24] px-2 py-0.5 font-mono text-[9px] font-bold text-white uppercase">
+                      {featuredTournament.sport}
+                    </span>
+                  </div>
+
+                  {/* Tournament Image Banner */}
+                  <div className="relative mt-3.5 h-36 w-full overflow-hidden rounded-xl bg-[#000000]">
+                    <img
+                      src={featuredTournament.image}
+                      alt={featuredTournament.title}
+                      className="h-full w-full object-cover opacity-70"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/30 to-transparent" />
+                    {featuredTournament.prize && (
+                      <div className="absolute bottom-2 left-2 rounded-md bg-[#000000]/80 border border-[#A60E13]/40 px-2 py-0.5 font-mono text-[11px] font-bold text-white backdrop-blur-md">
+                        🏆 Prize: {featuredTournament.prize}
+                      </div>
                     )}
-                  </span>
-                  <span className="rounded bg-[#000000] border border-[#1F1F24] px-2 py-0.5 font-mono text-[9px] font-bold text-white uppercase">
-                    {featuredTournament.sport}
-                  </span>
-                </div>
-
-                {/* Tournament Image Banner */}
-                <div className="relative mt-3.5 h-36 w-full overflow-hidden rounded-xl bg-[#000000]">
-                  <img
-                    src={featuredTournament.image}
-                    alt={featuredTournament.title}
-                    className="h-full w-full object-cover opacity-70"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/30 to-transparent" />
-                  {featuredTournament.prize && (
-                    <div className="absolute bottom-2 left-2 rounded-md bg-[#000000]/80 border border-[#A60E13]/40 px-2 py-0.5 font-mono text-[11px] font-bold text-white backdrop-blur-md">
-                      🏆 Prize: {featuredTournament.prize}
-                    </div>
-                  )}
-                  <div className="absolute top-2 right-2 rounded-md bg-[#000000]/80 border border-[#1F1F24] px-2 py-0.5 font-mono text-[10px] text-[#8E8E93] backdrop-blur-md">
-                    {featuredTournament.teamsCount}
-                  </div>
-                </div>
-
-                {/* Tournament Title & Info */}
-                <div className="mt-3.5">
-                  <h3 className="font-sans font-semibold text-base sm:text-lg text-white">
-                    {featuredTournament.title}
-                  </h3>
-                  <div className="mt-2 space-y-1 text-xs text-[#8E8E93] font-mono">
-                    <div className="flex items-center gap-1.5">
-                      <span>📅</span>
-                      <span>{featuredTournament.date}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span>📍</span>
-                      <span className="truncate">{featuredTournament.venue}</span>
+                    <div className="absolute top-2 right-2 rounded-md bg-[#000000]/80 border border-[#1F1F24] px-2 py-0.5 font-mono text-[10px] text-[#8E8E93] backdrop-blur-md">
+                      {featuredTournament.teamsCount}
                     </div>
                   </div>
-                </div>
 
-                {/* Sponsor Showcase Section on Card Body (Similar to Fan Services) */}
-                <div className="mt-3.5 border-t border-[#1F1F24] pt-2.5">
-                  <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
-                    Official Tournament Sponsor:
-                  </p>
-                  <div className="flex items-center gap-2.5 rounded-xl border border-[#1F1F24] bg-[#000000] p-2.5">
-                    <span className="flex h-7 px-2.5 items-center justify-center rounded-lg bg-[#0A0A0A] border border-[#A60E13]/30 font-mono text-[10px] font-bold text-white shrink-0 shadow-sm">
+                  {/* Tournament Title & Info */}
+                  <div className="mt-3.5">
+                    <h3 className="font-sans font-semibold text-base sm:text-lg text-white">
+                      {featuredTournament.title}
+                    </h3>
+                    <div className="mt-2 space-y-1 text-xs text-[#8E8E93] font-mono">
+                      <div className="flex items-center gap-1.5">
+                        <span>📅</span>
+                        <span>{featuredTournament.date}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span>📍</span>
+                        <span className="truncate">{featuredTournament.venue}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Sponsor Display */}
+                  <div className="mt-3 flex items-center gap-2 border-t border-[#1F1F24] pt-2.5">
+                    <span className="flex h-5 px-1.5 items-center justify-center rounded bg-[#1F1F24] border border-[#2A2A30] font-mono text-[9px] font-bold text-white shrink-0 shadow-sm">
                       {featuredTournament.sponsor.badge}
                     </span>
-                    <div className="min-w-0 flex-1 truncate">
-                      <span className="block font-semibold text-white text-xs truncate">
-                        {featuredTournament.sponsor.name}
-                      </span>
-                      <span className="block font-mono text-[10px] text-[#8E8E93] truncate">
-                        {featuredTournament.sponsor.tagline}
-                      </span>
-                    </div>
+                    <span className="font-sans font-medium text-xs text-white/90 truncate">
+                      {featuredTournament.sponsor.name}
+                    </span>
                   </div>
-                </div>
 
-                {/* Fan Zone Perks */}
-                <div className="mt-3 rounded-xl border border-[#1F1F24] bg-[#000000] p-2.5 text-xs">
-                  <p className="mb-1 font-mono text-[9px] uppercase font-bold text-[#A60E13]">
-                    Fan Zone Perks Active:
-                  </p>
-                  <p className="text-[11px] text-white">
-                    🍔 Food Trucks · 🎧 DJ Sets · 🎁 Energy Giveaways
-                  </p>
-                </div>
+                  {/* Fan Zone Perks */}
+                  <div className="mt-3 rounded-xl border border-[#1F1F24] bg-[#000000] p-2.5 text-xs">
+                    <p className="mb-1 font-mono text-[9px] uppercase font-bold text-[#A60E13]">
+                      Fan Zone Perks Active:
+                    </p>
+                    <p className="text-[11px] text-white">
+                      🍔 Food Trucks · 🎧 DJ Sets · 🎁 Energy Giveaways
+                    </p>
+                  </div>
 
-                {/* Action CTA */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenFanHub
-                      ? onOpenFanHub(featuredTournament.id)
-                      : openTournamentHub(featuredTournament)
-                  }
-                  className="mt-3.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#A60E13] py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
-                >
-                  <span>Explore Tournament Hub</span>
-                  <span>→</span>
-                </button>
-              </div>
+                  {/* Action CTA */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenFanHub
+                        ? onOpenFanHub(featuredTournament.id)
+                        : openTournamentHub(featuredTournament)
+                    }
+                    className="mt-3.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#A60E13] py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
+                  >
+                    <span>{onOpenFanHub ? "Explore Tournament Hub" : "View Tournament Details"}</span>
+                    <span>→</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -514,13 +512,43 @@ export default function LandingPage({
 
           {/* Tournament Cards Grid */}
           <div className="mt-8 sm:mt-10 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {filteredEvents.map((evt) => (
-              <TournamentCard
-                key={evt.id}
-                event={evt}
-                onSelect={openTournamentHub}
-              />
-            ))}
+            {isInitialLoading ? (
+              Array.from({ length: 3 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="animate-pulse flex flex-col overflow-hidden rounded-2xl border border-[#1F1F24] bg-[#0A0A0A]"
+                >
+                  <div className="h-44 sm:h-48 w-full bg-[#141418]" />
+                  <div className="p-4 sm:p-5 space-y-3">
+                    <div className="h-5 w-3/4 rounded bg-[#1F1F24]" />
+                    <div className="h-3 w-1/2 rounded bg-[#1A1A20]" />
+                    <div className="h-3 w-2/3 rounded bg-[#1A1A20]" />
+                    <div className="mt-4 pt-3 border-t border-[#1F1F24] flex justify-between">
+                      <div className="h-3 w-24 rounded bg-[#1A1A20]" />
+                      <div className="h-4 w-4 rounded-full bg-[#1A1A20]" />
+                    </div>
+                  </div>
+                </div>
+              ))
+            ) : filteredEvents.length > 0 ? (
+              filteredEvents.map((evt) => (
+                <TournamentCard
+                  key={evt.id}
+                  event={evt}
+                  onSelect={openTournamentHub}
+                />
+              ))
+            ) : (
+              <div className="col-span-full py-12 text-center rounded-2xl border border-[#1F1F24] bg-[#0A0A0A] p-8">
+                <span className="text-3xl">🏟️</span>
+                <p className="mt-2 text-sm font-semibold text-white">
+                  No {statusTab} collegiate tournaments found
+                </p>
+                <p className="mt-1 text-xs text-[#8E8E93]">
+                  Check the other tabs or stay tuned as new fixtures are scheduled by university athletic directorates.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -549,11 +577,11 @@ export default function LandingPage({
               </p>
 
               <p className="mt-3 sm:mt-4 text-sm sm:text-base leading-relaxed text-white/80 font-normal">
-                We bridge this gap with an all-in-one digital tournament engine.
-                We empower universities with institutional ranking points,
-                furnish fans with real-time match fixtures and vibrant fan
-                zones, and provide student-athletes with verified stats seen
-                directly by professional football, basketball, and padel scouts.
+                We bridge the gap by turning campus games into massive live
+                events. We give universities real-time institutional rankings,
+                bring fans an unmatched match-day experience with vibrant fan
+                zones, and put student-athletes directly in front of professional
+                football, basketball, and padel scouts.
               </p>
 
               {/* 3 Pillars */}
@@ -630,9 +658,8 @@ export default function LandingPage({
               FOUR SIMPLE STEPS TO COMPETE
             </h2>
             <p className="mx-auto mt-2.5 max-w-xl text-xs sm:text-sm leading-relaxed text-white/80 font-normal">
-              Follow these simple steps to claim your spot in upcoming
-              university tournaments, get your player pass verified, and take
-              the field.
+              Follow four steps to claim your spot, verify your university
+              player pass, and step onto the pitch.
             </p>
           </div>
 
@@ -686,7 +713,7 @@ export default function LandingPage({
                   Form Team
                 </h3>
                 <p className="mt-2 text-xs leading-relaxed text-white/80 font-normal">
-                  Create a new university roster or join your existing campus
+                  Create a new university team or join your existing campus
                   team instantly with a 6-character code.
                 </p>
               </div>
@@ -798,13 +825,6 @@ export default function LandingPage({
               >
                 Contact Us
               </button>
-              <button
-                type="button"
-                onClick={onEnterApp}
-                className="text-white hover:text-[#A60E13] underline decoration-[#A60E13] underline-offset-4 cursor-pointer min-h-[40px] flex items-center font-bold"
-              >
-                Live App Portal
-              </button>
               {onOpenOrganizerPortal && (
                 <button
                   type="button"
@@ -812,6 +832,15 @@ export default function LandingPage({
                   className="font-mono text-xs text-[#8E8E93] hover:text-[#A60E13] cursor-pointer min-h-[40px] flex items-center transition"
                 >
                   ⚽ Committee Pitch Tools
+                </button>
+              )}
+              {onOpenUniversityPortal && (
+                <button
+                  type="button"
+                  onClick={onOpenUniversityPortal}
+                  className="font-mono text-xs text-[#8E8E93] hover:text-[#A60E13] cursor-pointer min-h-[40px] flex items-center transition"
+                >
+                  🏛️ University Directorate (Deans &amp; Registrars)
                 </button>
               )}
             </div>
