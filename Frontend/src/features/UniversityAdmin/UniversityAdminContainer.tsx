@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, useMemo } from "react"
 import Logo from "../../components/Logo"
 import type {
   UniversityAdminTab,
@@ -6,12 +6,11 @@ import type {
   UniversityStudentReview,
   UniversityTeamClearance,
 } from "../../types/universityAdmin"
-import {
-  MOCK_UNIVERSITIES,
-  MOCK_STUDENT_REVIEWS,
-  MOCK_TEAM_CLEARANCES,
-} from "./mockData"
-import UniversitySelectorPill from "./components/UniversitySelectorPill"
+import type { AuthUser } from "../../types/api"
+import { MOCK_UNIVERSITIES } from "./mockData"
+import { STANDARD_UNIVERSITY_LOGO } from "../../utils/constants"
+import { useStudentQueue } from "../../hooks/useStudentQueue"
+import { useUniversityTeams } from "../../hooks/useUniversityTeams"
 import UniversityDashboardView from "./UniversityDashboardView"
 import StudentIdVerificationView from "./StudentIdVerificationView"
 import TeamApprovalsView from "./TeamApprovalsView"
@@ -24,6 +23,9 @@ interface UniversityAdminContainerProps {
   onOpenFanHub?: () => void
   onOpenParticipantPortal: () => void
   onOpenOrganizer: () => void
+  universityId?: string | null
+  user?: AuthUser | null
+  onLogout?: () => void
 }
 
 export default function UniversityAdminContainer({
@@ -31,86 +33,136 @@ export default function UniversityAdminContainer({
   onOpenFanHub,
   onOpenParticipantPortal,
   onOpenOrganizer,
+  universityId,
+  user,
+  onLogout,
 }: UniversityAdminContainerProps) {
   const [activeTab, setActiveTab] = useState<UniversityAdminTab>("dashboard")
-  const [selectedUniversityId, setSelectedUniversityId] = useState<string>("univ-cu")
 
-  // State data
-  const [universities] = useState<UniversityProfile[]>(MOCK_UNIVERSITIES)
-  const [studentReviews, setStudentReviews] = useState<UniversityStudentReview[]>(MOCK_STUDENT_REVIEWS)
-  const [teamClearances, setTeamClearances] = useState<UniversityTeamClearance[]>(MOCK_TEAM_CLEARANCES)
+  // State data for university directory / profile
+  const [universities, setUniversities] = useState<UniversityProfile[]>(MOCK_UNIVERSITIES)
 
   // Active Modals
   const [inspectingStudent, setInspectingStudent] = useState<UniversityStudentReview | null>(null)
   const [rejectingStudent, setRejectingStudent] = useState<UniversityStudentReview | null>(null)
   const [inspectingTeam, setInspectingTeam] = useState<UniversityTeamClearance | null>(null)
 
-  // Selected University Context
-  const currentUniversity =
-    universities.find((u) => u.id === selectedUniversityId) || universities[0]
+  // Effective University Scoping
+  const effectiveUniversityId = universityId || user?.universityId || "72186359-6d4a-4cb0-a0ce-6c6a67144c5b"
 
-  const universityStudents = studentReviews.filter((s) => s.universityId === selectedUniversityId)
-  const universityTeams = teamClearances.filter((t) => t.universityId === selectedUniversityId)
+  // Live Backend Data Hooks (Tier B - 2 min cache, optimistic updates)
+  const {
+    students,
+    pendingCount: pendingStudentCount,
+    reviewStudent,
+    loading: loadingStudents,
+    rawQueue,
+  } = useStudentQueue(effectiveUniversityId)
 
-  const pendingStudentCount = universityStudents.filter((s) => s.status === "pending").length
-  const pendingTeamCount = universityTeams.filter((t) => t.status === "pending").length
+  const {
+    teams,
+    pendingCount: pendingTeamCount,
+    endorseTeam,
+    loading: loadingTeams,
+    refetch: refetchTeams,
+  } = useUniversityTeams(effectiveUniversityId)
+
+  // Selected University Context - strictly scoped to this admin's university
+  const currentUniversity: UniversityProfile = useMemo(() => {
+    // 1. Priority: live universityName returned directly from Supabase
+    const liveName = rawQueue?.universityName
+
+    // 2. Match in universities list by ID, shortCode, or live university name
+    const found =
+      universities.find((u) => u.id === effectiveUniversityId) ||
+      universities.find(
+        (u) =>
+          (liveName && (u.name.toLowerCase().includes(liveName.toLowerCase()) || liveName.toLowerCase().includes(u.name.toLowerCase()) || liveName.toLowerCase().includes(u.shortCode.toLowerCase()))) ||
+          effectiveUniversityId.toLowerCase().includes(u.shortCode.toLowerCase()) ||
+          u.name.toLowerCase().includes(effectiveUniversityId.toLowerCase()) ||
+          effectiveUniversityId.toLowerCase().includes(u.name.toLowerCase()),
+      )
+
+    const finalName =
+      (liveName && liveName !== "University Directorate")
+        ? liveName
+        : found?.name || "German University in Cairo (GUC)"
+
+    const resolvedArabic =
+      found?.arabicName ||
+      (finalName.includes("Cairo University")
+        ? "جامعة القاهرة"
+        : finalName.includes("German") || finalName.includes("GUC")
+        ? "الجامعة الألمانية بالقاهرة"
+        : finalName.includes("American") || finalName.includes("AUC")
+        ? "الجامعة الأمريكية بالقاهرة"
+        : finalName.includes("Ain Shams") || finalName.includes("ASU")
+        ? "جامعة عين شمس"
+        : "الإدارة العامة للنشاط الرياضي")
+
+    const verifiedAthletes = students.filter((s) => s.status === "approved").length
+    const activeTeams = teams.filter((t) => t.status === "approved").length
+
+    return {
+      id: effectiveUniversityId,
+      name: finalName,
+      arabicName: resolvedArabic,
+      shortCode: found?.shortCode || "GUC",
+      logoUrl: STANDARD_UNIVERSITY_LOGO,
+      campusLocation: found?.campusLocation || "New Cairo",
+      accreditationCode: "EUSF-REG-2026",
+      athleticDirectorName: "Directorate",
+      contactEmail: user?.email || "athletics@guc.edu.eg",
+      verifiedAthletesCount: verifiedAthletes,
+      activeTeamsCount: activeTeams,
+    }
+  }, [universities, effectiveUniversityId, user, students, teams, rawQueue?.universityName])
+
+  // Filter students and teams strictly for this administrator's university
+  const universityStudents = useMemo(() => {
+    return students.filter(
+      (s) =>
+        !s.universityId ||
+        s.universityId === effectiveUniversityId ||
+        s.universityId === currentUniversity.id ||
+        (effectiveUniversityId.includes("cu") && s.universityId === "univ-cu") ||
+        (effectiveUniversityId.includes("cairo") && s.universityId === "univ-cu") ||
+        (effectiveUniversityId.includes("auc") && s.universityId === "univ-auc") ||
+        (effectiveUniversityId.includes("guc") && s.universityId === "univ-guc") ||
+        (effectiveUniversityId.includes("asu") && s.universityId === "univ-asu"),
+    )
+  }, [students, effectiveUniversityId, currentUniversity.id])
+
+  const universityTeams = useMemo(() => {
+    return teams.filter(
+      (t) =>
+        !t.universityId ||
+        t.universityId === effectiveUniversityId ||
+        t.universityId === currentUniversity.id ||
+        (effectiveUniversityId.includes("cu") && t.universityId === "univ-cu") ||
+        (effectiveUniversityId.includes("cairo") && t.universityId === "univ-cu") ||
+        (effectiveUniversityId.includes("auc") && t.universityId === "univ-auc") ||
+        (effectiveUniversityId.includes("guc") && t.universityId === "univ-guc") ||
+        (effectiveUniversityId.includes("asu") && t.universityId === "univ-asu"),
+    )
+  }, [teams, effectiveUniversityId, currentUniversity.id])
 
   // Handlers
-  function handleApproveStudent(studentId: string) {
-    setStudentReviews((prev) =>
-      prev.map((s) =>
-        s.id === studentId
-          ? { ...s, status: "approved", verifiedAt: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) }
-          : s
-      )
-    )
-
-    // Update roster status for this student in all teams if applicable
-    const approvedStudent = studentReviews.find((s) => s.id === studentId)
-    if (approvedStudent) {
-      setTeamClearances((prev) =>
-        prev.map((team) => ({
-          ...team,
-          roster: team.roster.map((player) =>
-            player.name.toLowerCase() === approvedStudent.studentName.toLowerCase() ||
-            player.studentId === approvedStudent.id
-              ? { ...player, isEnrolledVerified: true }
-              : player
-          ),
-        }))
-      )
-    }
+  async function handleApproveStudent(studentId: string) {
+    await reviewStudent(studentId, "approved")
+    refetchTeams()
   }
 
-  function handleConfirmRejectStudent(studentId: string, reason: string) {
-    setStudentReviews((prev) =>
-      prev.map((s) =>
-        s.id === studentId ? { ...s, status: "rejected", rejectionReason: reason } : s
-      )
-    )
+  async function handleConfirmRejectStudent(studentId: string, reason: string) {
+    await reviewStudent(studentId, "rejected", reason)
   }
 
-  function handleApproveTeam(clearanceId: string, permitCode: string) {
-    setTeamClearances((prev) =>
-      prev.map((t) =>
-        t.id === clearanceId
-          ? {
-              ...t,
-              status: "approved",
-              officialPermitCode: permitCode,
-              approvedAt: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-            }
-          : t
-      )
-    )
+  async function handleApproveTeam(clearanceId: string, permitCode: string) {
+    await endorseTeam(clearanceId, "approved", permitCode)
   }
 
-  function handleRejectTeam(clearanceId: string, reason: string) {
-    setTeamClearances((prev) =>
-      prev.map((t) =>
-        t.id === clearanceId ? { ...t, status: "rejected", rejectionReason: reason } : t
-      )
-    )
+  async function handleRejectTeam(clearanceId: string, reason: string) {
+    await endorseTeam(clearanceId, "rejected", undefined, reason)
   }
 
   return (
@@ -118,7 +170,7 @@ export default function UniversityAdminContainer({
       {/* ---------------- 1. STICKY UNIVERSITY ADMIN HEADER ---------------- */}
       <header className="sticky top-0 z-40 border-b border-[#1F1F24] bg-[#000000]/95 backdrop-blur-xl transition-all">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-8">
-          {/* Logo & Institution Selector */}
+          {/* Logo & Locked Institution Crest Badge */}
           <div className="flex items-center gap-3 sm:gap-4">
             <button
               type="button"
@@ -132,11 +184,30 @@ export default function UniversityAdminContainer({
               <Logo size="text-xl sm:text-2xl" subtitle="University Directorate" />
             </button>
 
-            <UniversitySelectorPill
-              universities={universities}
-              selectedUniversityId={selectedUniversityId}
-              onSelectUniversity={(id) => setSelectedUniversityId(id)}
-            />
+            {/* Locked Institution Credential Badge (Replaces free dropdown switcher) */}
+            <div className="flex items-center gap-2 sm:gap-2.5 rounded-xl border border-[#1F1F24] bg-[#0A0A0A] px-2.5 py-1.5 sm:px-3 sm:py-1.5 shadow-sm">
+              <img
+                src={currentUniversity.logoUrl || STANDARD_UNIVERSITY_LOGO}
+                alt={currentUniversity.name}
+                className="h-6 w-6 rounded-lg object-cover border border-[#1F1F24] shrink-0"
+                onError={(e) => {
+                  e.currentTarget.src = STANDARD_UNIVERSITY_LOGO
+                }}
+              />
+              <div className="flex flex-col text-left">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-sans text-xs font-bold text-white max-w-[120px] sm:max-w-[200px] truncate">
+                    {currentUniversity.name}
+                  </span>
+                  <span className="hidden sm:inline-block rounded bg-emerald-500/20 px-1 py-0.2 font-mono text-[9px] font-bold text-emerald-400 border border-emerald-500/30">
+                    VERIFIED
+                  </span>
+                </div>
+                <span className="font-mono text-[9px] text-[#8E8E93] truncate max-w-[130px] sm:max-w-[190px]">
+                  Official University Directorate
+                </span>
+              </div>
+            </div>
           </div>
 
           {/* Desktop Nav Tabs */}
@@ -191,49 +262,47 @@ export default function UniversityAdminContainer({
             </button>
           </nav>
 
-          {/* Cross-App Navigation CTAs */}
+          {/* Header Action & Sign Out */}
           <div className="flex items-center gap-2 sm:gap-2.5">
-            <button
-              type="button"
-              onClick={onOpenOrganizer}
-              className="hidden lg:flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#1F1F24] bg-[#0A0A0A] px-3 py-1.5 font-mono text-xs text-[#8E8E93] hover:border-[#A60E13] hover:text-white transition cursor-pointer active:scale-95"
-            >
-              <span>Organizer</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenParticipantPortal}
-              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#1F1F24] bg-[#0A0A0A] px-3 py-1.5 font-mono text-xs text-[#8E8E93] hover:border-[#A60E13] hover:text-white transition cursor-pointer active:scale-95"
-            >
-              <span className="hidden sm:inline">Athlete Portal</span>
-              <span className="sm:hidden">Athlete</span>
-            </button>
-
             {onOpenFanHub && (
               <button
                 type="button"
                 onClick={onOpenFanHub}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#A60E13]/50 bg-[#A60E13]/10 px-3 py-1.5 font-mono text-xs text-white hover:bg-[#A60E13] transition cursor-pointer active:scale-95"
+                className="hidden xl:flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#A60E13]/50 bg-[#A60E13]/10 px-3 py-1.5 font-mono text-xs text-white hover:bg-[#A60E13] transition cursor-pointer active:scale-95"
               >
-                <span className="hidden sm:inline">Fan Hub</span>
-                <span className="sm:hidden">Fans</span>
+                <span>Fan Hub</span>
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={onBackToLanding}
-              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#1F1F24] bg-[#0A0A0A] px-3 py-1.5 font-mono text-xs text-[#8E8E93] hover:border-white transition cursor-pointer active:scale-95"
-              title="Exit to Platform"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-              <span className="hidden sm:inline">Exit</span>
-            </button>
+            {onLogout ? (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-1.5 font-mono text-xs text-red-300 hover:bg-red-500 hover:text-white transition cursor-pointer active:scale-95"
+                title="Sign Out of University Directorate"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onBackToLanding}
+                className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#1F1F24] bg-[#0A0A0A] px-3 py-1.5 font-mono text-xs text-[#8E8E93] hover:border-white transition cursor-pointer active:scale-95"
+                title="Exit to Platform"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+                <span className="hidden sm:inline">Exit</span>
+              </button>
+            )}
           </div>
         </div>
       </header>

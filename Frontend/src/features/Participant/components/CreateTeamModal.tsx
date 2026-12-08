@@ -1,5 +1,6 @@
-import { useState, useRef } from "react"
+import { useState, useEffect } from "react"
 import type { ParticipantTeam } from "../../../types/participant"
+import { STANDARD_ATHLETE_AVATAR, STANDARD_TEAM_LOGO } from "../../../utils/constants"
 
 interface CreateTeamModalProps {
   isOpen: boolean
@@ -7,7 +8,15 @@ interface CreateTeamModalProps {
   userUniversity: string
   userName: string
   userId: string
+  athleteVerificationStatus?: "verified" | "under_review" | "action_required" | "not_uploaded"
   onCreateTeam: (team: ParticipantTeam) => void
+  onCreateTeamPayload?: (payload: {
+    name: string
+    sport: string
+    university: string
+    color?: string
+    logoUrl?: string
+  }) => Promise<ParticipantTeam | null>
 }
 
 const SPORTS = [
@@ -20,35 +29,30 @@ const SPORTS = [
   "Squash",
 ]
 
-const SAMPLE_LOGOS = [
-  {
-    name: "Wolf Shield",
-    url: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=300&q=80",
-  },
-  {
-    name: "Falcon Crest",
-    url: "https://images.unsplash.com/photo-1579952363873-27f3bade9f55?auto=format&fit=crop&w=300&q=80",
-  },
-  {
-    name: "Padel Star",
-    url: "https://images.unsplash.com/photo-1554068865-24cecd4e34b8?auto=format&fit=crop&w=300&q=80",
-  },
-]
-
 export default function CreateTeamModal({
   isOpen,
   onClose,
   userUniversity,
   userName,
   userId,
+  athleteVerificationStatus,
   onCreateTeam,
+  onCreateTeamPayload,
 }: CreateTeamModalProps) {
   const [teamName, setTeamName] = useState("")
   const [sport, setSport] = useState("Football")
-  const [logoUrl, setLogoUrl] = useState(SAMPLE_LOGOS[0].url)
-  const [customLogoFile, setCustomLogoFile] = useState<string | null>(null)
-  const [logoLoadError, setLogoLoadError] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [errorMsg, setErrorMsg] = useState("")
+  const [submitting, setSubmitting] = useState(false)
+
+  // Reset form when modal opens or closes
+  useEffect(() => {
+    if (!isOpen) {
+      setTeamName("")
+      setSport("Football")
+      setErrorMsg("")
+      setSubmitting(false)
+    }
+  }, [isOpen])
 
   if (!isOpen) return null
 
@@ -63,28 +67,55 @@ export default function CreateTeamModal({
     return `${prefix || "EGY"}-${num}`
   }
 
-  function handleLogoUpload(file: File) {
-    if (!file.type.startsWith("image/")) {
-      alert("Please upload a valid image file (PNG, JPG) for your team logo.")
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    const cleanName = teamName.trim()
+    if (!cleanName) {
+      setErrorMsg("Please enter a valid team name.")
       return
     }
-    const previewUrl = URL.createObjectURL(file)
-    setCustomLogoFile(previewUrl)
-    setLogoUrl(previewUrl)
-    setLogoLoadError(false)
-  }
+    setErrorMsg("")
+    setSubmitting(true)
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!teamName.trim()) return
+    if (onCreateTeamPayload) {
+      try {
+        const team = await onCreateTeamPayload({
+          name: cleanName,
+          sport,
+          university: userUniversity,
+          color: "#A60E13",
+          logoUrl: STANDARD_TEAM_LOGO,
+        })
+        if (team) {
+          setSubmitting(false)
+          onClose()
+          return
+        } else {
+          setSubmitting(false)
+          setErrorMsg("A team with this name already exists or could not be established.")
+          return
+        }
+      } catch (err: any) {
+        setSubmitting(false)
+        const msg =
+          err?.detail ||
+          err?.response?.data?.detail ||
+          err?.message ||
+          `A team named "${cleanName}" already exists. Please choose a different name.`
+        setErrorMsg(msg)
+        return
+      }
+    }
 
+    // Fallback only if no onCreateTeamPayload prop is provided (e.g. isolated test)
+    const fallbackVerification = athleteVerificationStatus || "not_uploaded"
     const newTeam: ParticipantTeam = {
       id: `team-${Date.now()}`,
-      name: teamName.trim(),
+      name: cleanName,
       code: generateTeamCode(userUniversity),
       sport,
       university: userUniversity,
-      logoUrl: customLogoFile || logoUrl,
+      logoUrl: STANDARD_TEAM_LOGO,
       color: "#A60E13",
       captainId: userId,
       captainName: userName,
@@ -99,14 +130,14 @@ export default function CreateTeamModal({
           jerseyNumber: 9,
           position: "Captain / Forward",
           university: userUniversity,
-          avatarUrl:
-            "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80",
-          verificationStatus: "verified",
+          avatarUrl: STANDARD_ATHLETE_AVATAR,
+          verificationStatus: fallbackVerification,
         },
       ],
     }
 
     onCreateTeam(newTeam)
+    setSubmitting(false)
     onClose()
   }
 
@@ -135,89 +166,31 @@ export default function CreateTeamModal({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {/* Error Message Alert */}
+          {errorMsg && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3.5 text-xs font-mono text-rose-300 animate-in fade-in flex items-start gap-2.5">
+              <span className="text-rose-400 font-bold shrink-0">✕</span>
+              <p className="leading-relaxed">{errorMsg}</p>
+            </div>
+          )}
+
           {/* Team Name */}
           <div>
             <label className="block font-mono text-xs text-[#8E8E93] uppercase mb-1.5">
               Team Name *
             </label>
             <input
+              id="create-team-name-input"
               type="text"
               required
               value={teamName}
-              onChange={(e) => setTeamName(e.target.value)}
+              onChange={(e) => {
+                setTeamName(e.target.value)
+                setErrorMsg("")
+              }}
               placeholder="e.g. Cairo Wolves FC / AUC Titans"
               className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white placeholder-[#8E8E93]/60 focus:border-[#A60E13] focus:outline-none transition"
             />
-          </div>
-
-          {/* Team Logo Section */}
-          <div>
-            <label className="block font-mono text-xs text-[#8E8E93] uppercase mb-1.5">
-              Team Logo *
-            </label>
-            <div className="flex items-center gap-4 rounded-2xl border border-[#1F1F24] bg-[#000000] p-3.5">
-              <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-white/20 bg-[#1C1C1E] flex items-center justify-center">
-                {logoLoadError ? (
-                  <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#A60E13] to-[#590709] text-xl font-black text-white font-mono shadow-inner">
-                    {teamName ? teamName.slice(0, 2).toUpperCase() : "CU"}
-                  </div>
-                ) : (
-                  <img
-                    src={customLogoFile || logoUrl}
-                    alt="Team Logo Preview"
-                    className="h-full w-full object-cover"
-                    onError={() => setLogoLoadError(true)}
-                  />
-                )}
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <p className="font-mono text-xs text-white font-bold">Upload Custom Shield</p>
-                <p className="text-[11px] text-[#8E8E93]">JPG or PNG format</p>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="mt-1.5 rounded-lg border border-[#1F1F24] bg-[#0A0A0A] px-3 py-1 font-mono text-xs text-white hover:border-[#A60E13] transition cursor-pointer"
-                >
-                  Choose Logo File
-                </button>
-              </div>
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    handleLogoUpload(e.target.files[0])
-                  }
-                }}
-              />
-            </div>
-
-            {/* Quick Emblem Presets */}
-            <div className="mt-2.5 flex items-center gap-2">
-              <span className="font-mono text-[10px] text-[#8E8E93] uppercase">Or Pick Preset:</span>
-              {SAMPLE_LOGOS.map((preset) => (
-                <button
-                  key={preset.name}
-                  type="button"
-                  onClick={() => {
-                    setCustomLogoFile(null)
-                    setLogoUrl(preset.url)
-                    setLogoLoadError(false)
-                  }}
-                  className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-mono transition cursor-pointer ${
-                    !customLogoFile && logoUrl === preset.url
-                      ? "border-[#A60E13] bg-[#A60E13]/20 text-white"
-                      : "border-[#1F1F24] bg-[#000000] text-[#8E8E93] hover:text-white"
-                  }`}
-                >
-                  <span>{preset.name}</span>
-                </button>
-              ))}
-            </div>
           </div>
 
           {/* University & Sport */}
@@ -227,6 +200,7 @@ export default function CreateTeamModal({
                 Sport *
               </label>
               <select
+                id="create-team-sport-select"
                 value={sport}
                 onChange={(e) => setSport(e.target.value)}
                 className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white focus:border-[#A60E13] focus:outline-none transition cursor-pointer"
@@ -259,10 +233,12 @@ export default function CreateTeamModal({
 
           <div className="flex gap-3 pt-2">
             <button
+              id="create-team-submit-btn"
               type="submit"
-              className="flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
+              disabled={submitting || !teamName.trim()}
+              className="flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              Establish Team
+              {submitting ? "Establishing Team..." : "Establish Team"}
             </button>
             <button
               type="button"

@@ -3,6 +3,11 @@ import type {
   UniversityStudentReview,
   UniversityTeamClearance,
 } from "../../types/universityAdmin"
+import {
+  STANDARD_ATHLETE_AVATAR,
+  STANDARD_TEAM_LOGO,
+  STANDARD_UNIVERSITY_LOGO,
+} from "../../utils/constants"
 
 interface UniversityDashboardViewProps {
   university: UniversityProfile
@@ -35,25 +40,25 @@ export default function UniversityDashboardView({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="flex items-center gap-4 sm:gap-5">
             <img
-              src={university.logoUrl}
+              src={university.logoUrl || STANDARD_UNIVERSITY_LOGO}
               alt={university.name}
               className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl object-cover border border-white/20 shadow-lg"
+              onError={(e) => {
+                e.currentTarget.src = STANDARD_UNIVERSITY_LOGO
+              }}
             />
             <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#A60E13]">
-                  Ministry of Higher Education Accreditation
-                </span>
-                <span className="rounded bg-[#1C1C1E] border border-white/10 px-2 py-0.5 font-mono text-[9px] text-[#8E8E93]">
-                  {university.accreditationCode}
-                </span>
-              </div>
+              <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#A60E13]">
+                Official University Directorate
+              </span>
               <h1 className="mt-1 font-sans font-bold text-2xl sm:text-3xl text-white">
                 {university.name}
               </h1>
-              <p className="font-mono text-xs text-[#8E8E93]">
-                {university.arabicName} · 📍 {university.campusLocation} · Athletic Director: <span className="text-white">{university.athleticDirectorName}</span>
-              </p>
+              {university.arabicName && (
+                <p className="mt-0.5 font-sans text-xs text-[#8E8E93]">
+                  {university.arabicName}
+                </p>
+              )}
             </div>
           </div>
 
@@ -126,7 +131,7 @@ export default function UniversityDashboardView({
             <span className="text-sm">🎓</span>
           </div>
           <p className="mt-2 font-mono text-2xl sm:text-3xl font-black text-emerald-400">
-            {university.verifiedAthletesCount + approvedStudents.length}
+            {approvedStudents.length}
           </p>
           <span className="font-mono text-[11px] text-emerald-400">Officially Enrolled Students</span>
         </div>
@@ -140,7 +145,7 @@ export default function UniversityDashboardView({
             <span className="text-sm">🏆</span>
           </div>
           <p className="mt-2 font-mono text-2xl sm:text-3xl font-black text-white">
-            {university.activeTeamsCount + approvedTeams.length}
+            {approvedTeams.length}
           </p>
           <span className="font-mono text-[11px] text-[#8E8E93]">In Active Collegiate Circuit</span>
         </div>
@@ -181,9 +186,12 @@ export default function UniversityDashboardView({
                 >
                   <div className="flex items-center gap-3">
                     <img
-                      src={stu.avatarUrl}
+                      src={stu.avatarUrl || STANDARD_ATHLETE_AVATAR}
                       alt={stu.studentName}
                       className="h-10 w-10 rounded-xl object-cover border border-[#1F1F24]"
+                      onError={(e) => {
+                        e.currentTarget.src = STANDARD_ATHLETE_AVATAR
+                      }}
                     />
                     <div>
                       <span className="font-bold text-white block">{stu.studentName}</span>
@@ -241,9 +249,12 @@ export default function UniversityDashboardView({
                   >
                     <div className="flex items-center gap-3">
                       <img
-                        src={team.teamLogoUrl}
+                        src={team.teamLogoUrl || STANDARD_TEAM_LOGO}
                         alt={team.teamName}
                         className="h-10 w-10 rounded-xl object-cover border border-[#1F1F24]"
+                        onError={(e) => {
+                          e.currentTarget.src = STANDARD_TEAM_LOGO
+                        }}
                       />
                       <div>
                         <span className="font-bold text-white block">{team.teamName}</span>

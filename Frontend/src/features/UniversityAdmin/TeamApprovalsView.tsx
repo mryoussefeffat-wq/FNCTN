@@ -1,5 +1,6 @@
 import { useState } from "react"
 import type { UniversityTeamClearance, UniversityClearanceStatus } from "../../types/universityAdmin"
+import { STANDARD_TEAM_LOGO } from "../../utils/constants"
 
 interface TeamApprovalsViewProps {
   teamClearances: UniversityTeamClearance[]
@@ -138,9 +139,12 @@ export default function TeamApprovalsView({
                   {/* Left: Team & Tournament Info */}
                   <div className="flex items-start gap-4">
                     <img
-                      src={team.teamLogoUrl}
+                      src={team.teamLogoUrl || STANDARD_TEAM_LOGO}
                       alt={team.teamName}
                       className="h-16 w-16 rounded-2xl object-cover border border-[#1F1F24] shrink-0"
+                      onError={(e) => {
+                        e.currentTarget.src = STANDARD_TEAM_LOGO
+                      }}
                     />
                     <div>
                       <div className="flex flex-wrap items-center gap-2">

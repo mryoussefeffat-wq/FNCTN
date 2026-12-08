@@ -8,6 +8,7 @@ import type {
   PublicPlayer,
   PublicTeam,
 } from "../types/fanhub"
+import { STANDARD_ATHLETE_AVATAR } from "./constants"
 
 // --- PUBLIC PLAYERS (PRIVACY-COMPLIANT: NO NATIONAL/STUDENT ID EXPOSED) ---
 
@@ -21,8 +22,7 @@ export const MOCK_PLAYERS: Record<string, PublicPlayer> = {
     sport: "Football",
     position: "Center Forward (ST)",
     jerseyNumber: 10,
-    avatar:
-      "https://images.unsplash.com/photo-1517466787929-bc90951d0974?w=400&h=400&fit=crop&auto=format",
+    avatar: STANDARD_ATHLETE_AVATAR,
     stats: {
       matches: 14,
       goalsOrPoints: 12,
@@ -41,8 +41,7 @@ export const MOCK_PLAYERS: Record<string, PublicPlayer> = {
     sport: "Football",
     position: "Central Midfielder (CM)",
     jerseyNumber: 8,
-    avatar:
-      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&h=400&fit=crop&auto=format",
+    avatar: STANDARD_ATHLETE_AVATAR,
     stats: {
       matches: 13,
       goalsOrPoints: 4,
@@ -61,8 +60,7 @@ export const MOCK_PLAYERS: Record<string, PublicPlayer> = {
     sport: "Football",
     position: "Left Winger (LW)",
     jerseyNumber: 7,
-    avatar:
-      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&h=400&fit=crop&auto=format",
+    avatar: STANDARD_ATHLETE_AVATAR,
     stats: {
       matches: 12,
       goalsOrPoints: 9,
@@ -81,8 +79,7 @@ export const MOCK_PLAYERS: Record<string, PublicPlayer> = {
     sport: "Football",
     position: "Goalkeeper (GK)",
     jerseyNumber: 1,
-    avatar:
-      "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&h=400&fit=crop&auto=format",
+    avatar: STANDARD_ATHLETE_AVATAR,
     stats: {
       matches: 12,
       goalsOrPoints: 0,
@@ -101,8 +98,7 @@ export const MOCK_PLAYERS: Record<string, PublicPlayer> = {
     sport: "Football",
     position: "Attacking Midfielder (CAM)",
     jerseyNumber: 11,
-    avatar:
-      "https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?w=400&h=400&fit=crop&auto=format",
+    avatar: STANDARD_ATHLETE_AVATAR,
     stats: {
       matches: 11,
       goalsOrPoints: 7,
@@ -121,8 +117,7 @@ export const MOCK_PLAYERS: Record<string, PublicPlayer> = {
     sport: "Football",
     position: "Center Back (CB)",
     jerseyNumber: 4,
-    avatar:
-      "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=400&h=400&fit=crop&auto=format",
+    avatar: STANDARD_ATHLETE_AVATAR,
     stats: {
       matches: 10,
       goalsOrPoints: 2,

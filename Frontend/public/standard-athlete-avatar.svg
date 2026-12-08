@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="100%" height="100%">
+  <defs>
+    <linearGradient id="athleteBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A1A1E"/>
+      <stop offset="100%" stop-color="#08080A"/>
+    </linearGradient>
+    <linearGradient id="athleteAccent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#A60E13"/>
+      <stop offset="100%" stop-color="#D31820"/>
+    </linearGradient>
+    <linearGradient id="silhouetteGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F2F2F7"/>
+      <stop offset="100%" stop-color="#8E8E93"/>
+    </linearGradient>
+    <radialGradient id="athleteGlow" cx="50%" cy="30%" r="60%">
+      <stop offset="0%" stop-color="#A60E13" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#A60E13" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Background Base -->
+  <rect width="200" height="200" rx="40" fill="url(#athleteBg)"/>
+  <rect width="198" height="198" x="1" y="1" rx="39" fill="none" stroke="#2C2C30" stroke-width="2"/>
+  <circle cx="100" cy="80" r="70" fill="url(#athleteGlow)"/>
+
+  <!-- Athletic Geometric Accent Lines -->
+  <path d="M20 180 L70 30 L80 30 L30 180 Z" fill="#A60E13" opacity="0.12"/>
+  <path d="M180 180 L130 30 L120 30 L170 180 Z" fill="#A60E13" opacity="0.12"/>
+
+  <!-- Circular Outer Frame -->
+  <circle cx="100" cy="100" r="82" fill="none" stroke="url(#athleteAccent)" stroke-width="2.5" stroke-dasharray="8 4"/>
+  <circle cx="100" cy="100" r="74" fill="#121215" stroke="#232328" stroke-width="1.5"/>
+
+  <!-- Athlete Head -->
+  <circle cx="100" cy="74" r="26" fill="url(#silhouetteGrad)"/>
+
+  <!-- Athlete Torso / Jersey Shoulders -->
+  <path d="M54 148 C54 116 74 110 100 110 C126 110 146 116 146 148 C146 156 140 162 130 162 L70 162 C60 162 54 156 54 148 Z" fill="url(#silhouetteGrad)"/>
+
+  <!-- Jersey Collar & V-Neck Accent -->
+  <path d="M88 110 L100 126 L112 110 Z" fill="#121215"/>
+  <path d="M100 126 L100 144" stroke="#A60E13" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Number 10 / Athletic Badge Icon -->
+  <circle cx="140" cy="138" r="14" fill="#A60E13" stroke="#FFFFFF" stroke-width="1.5"/>
+  <path d="M136 138 L144 138 M140 133 L140 143" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Subtle Rim Light -->
+  <circle cx="100" cy="100" r="73" fill="none" stroke="#FFFFFF" stroke-width="1" opacity="0.08"/>
+</svg>

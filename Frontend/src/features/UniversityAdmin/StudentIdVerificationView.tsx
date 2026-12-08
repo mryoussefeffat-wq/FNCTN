@@ -1,5 +1,6 @@
 import { useState } from "react"
 import type { UniversityStudentReview, UniversityClearanceStatus } from "../../types/universityAdmin"
+import { STANDARD_ATHLETE_AVATAR } from "../../utils/constants"
 
 interface StudentIdVerificationViewProps {
   studentReviews: UniversityStudentReview[]
@@ -135,9 +136,12 @@ export default function StudentIdVerificationView({
                 {/* Left: Student Profile & Academic Details */}
                 <div className="flex items-start gap-4">
                   <img
-                    src={student.avatarUrl}
+                    src={student.avatarUrl || STANDARD_ATHLETE_AVATAR}
                     alt={student.studentName}
                     className="h-14 w-14 rounded-2xl object-cover border border-[#1F1F24] shrink-0"
+                    onError={(e) => {
+                      e.currentTarget.src = STANDARD_ATHLETE_AVATAR
+                    }}
                   />
                   <div>
                     <div className="flex flex-wrap items-center gap-2">

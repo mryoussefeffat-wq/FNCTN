@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react"
-import { registerAthlete } from "../services/auth"
+import { useState, useEffect, type FormEvent } from "react"
+import { registerAthlete, checkEmailAvailability } from "../services/auth"
 import { validateAthleteSignUp } from "../utils/validation"
 
 interface AthleteSignUpProps {
@@ -7,6 +7,8 @@ interface AthleteSignUpProps {
   onSuccess: (info: {
     email: string
     fullName?: string
+    userId?: string
+    tempToken?: string
   }) => void
 }
 
@@ -19,14 +21,54 @@ export default function AthleteSignUp({
   const [showPassword, setShowPassword] = useState(false)
 
   const [loading, setLoading] = useState(false)
+  const [isCheckingEmail, setIsCheckingEmail] = useState(false)
+  const [emailError, setEmailError] = useState<string | null>(null)
+  const [isEmailTaken, setIsEmailTaken] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   const isPasswordValid = password.length >= 8
 
+  // Real-time debounced email availability check (350ms debounce)
+  useEffect(() => {
+    const clean = email.trim().toLowerCase()
+    if (!clean || !clean.includes("@") || clean.length < 5) {
+      setEmailError(null)
+      setIsEmailTaken(false)
+      setIsCheckingEmail(false)
+      return
+    }
+
+    const timer = setTimeout(async () => {
+      setIsCheckingEmail(true)
+      try {
+        const res = await checkEmailAvailability(clean)
+        if (res.exists) {
+          setIsEmailTaken(true)
+          setEmailError("This email is already registered. Please log in.")
+        } else {
+          setIsEmailTaken(false)
+          setEmailError(null)
+        }
+      } catch {
+        // Fall back gracefully to backend submission validation
+      } finally {
+        setIsCheckingEmail(false)
+      }
+    }, 350)
+
+    return () => clearTimeout(timer)
+  }, [email])
+
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setErrorMessage(null)
+
+    // Guard: Prevent proceeding if email is already taken
+    if (isEmailTaken) {
+      setErrorMessage("This email is already registered. Please log in.")
+      return
+    }
 
     // Validate using utility function
     const validation = validateAthleteSignUp({
@@ -55,13 +97,25 @@ export default function AthleteSignUp({
         onSuccess({
           email: result.email,
           fullName: result.full_name,
+          userId: result.id,
+          tempToken: result.tempToken,
         })
-      }, 1000)
+      }, 800)
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setErrorMessage(err.message)
-      } else {
-        setErrorMessage("An unexpected error occurred. Please try again.")
+      const errorMsg =
+        err instanceof Error
+          ? err.message
+          : (err as { detail?: string })?.detail ||
+            "An unexpected error occurred. Please try again."
+
+      setErrorMessage(errorMsg)
+      if (
+        errorMsg.toLowerCase().includes("already registered") ||
+        errorMsg.toLowerCase().includes("already used") ||
+        errorMsg.toLowerCase().includes("already taken")
+      ) {
+        setIsEmailTaken(true)
+        setEmailError("This email is already registered. Please log in.")
       }
     } finally {
       setLoading(false)
@@ -155,7 +209,18 @@ export default function AthleteSignUp({
                 clipRule="evenodd"
               />
             </svg>
-            <p className="leading-snug">{errorMessage}</p>
+            <div className="flex-1">
+              <p className="leading-snug">{errorMessage}</p>
+              {isEmailTaken && (
+                <button
+                  type="button"
+                  onClick={onNavigateToLogin}
+                  className="mt-2 inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-volt underline decoration-volt underline-offset-4 hover:text-white cursor-pointer"
+                >
+                  Log In to this account &rarr;
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -165,20 +230,55 @@ export default function AthleteSignUp({
 
         {/* Email Field */}
         <label className="block">
-          <span className="mb-1.5 block font-mono text-[10px] uppercase tracking-widest text-mute">
-            Email Address
-          </span>
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="font-mono text-[10px] uppercase tracking-widest text-mute">
+              Email Address
+            </span>
+            {isCheckingEmail ? (
+              <span className="font-mono text-[10px] text-mute flex items-center gap-1">
+                <span className="inline-block h-2 w-2 animate-spin rounded-full border border-volt border-t-transparent" />
+                Checking...
+              </span>
+            ) : isEmailTaken ? (
+              <span className="font-mono text-[10px] text-red-400 font-semibold">
+                Already registered
+              </span>
+            ) : email.includes("@") && email.length >= 6 ? (
+              <span className="font-mono text-[10px] text-volt">
+                ✓ Available
+              </span>
+            ) : null}
+          </div>
           <input
             type="email"
             name="email"
             autoComplete="email"
             required
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              if (errorMessage) setErrorMessage(null)
+            }}
             placeholder="athlete@university.edu.eg"
             disabled={loading || Boolean(successMessage)}
-            className="w-full min-h-[46px] rounded-xl border border-line bg-card px-4 py-3 text-base sm:text-sm text-white outline-none transition placeholder:text-mute/50 focus:border-volt focus:ring-1 focus:ring-volt/40 disabled:opacity-50"
+            className={`w-full min-h-[46px] rounded-xl border bg-card px-4 py-3 text-base sm:text-sm text-white outline-none transition placeholder:text-mute/50 disabled:opacity-50 ${
+              isEmailTaken
+                ? "border-red-500 focus:border-red-500 focus:ring-1 focus:ring-red-500/40"
+                : "border-line focus:border-volt focus:ring-1 focus:ring-volt/40"
+            }`}
           />
+          {emailError && (
+            <div className="mt-1.5 flex items-center justify-between text-xs text-red-400 font-medium">
+              <span>{emailError}</span>
+              <button
+                type="button"
+                onClick={onNavigateToLogin}
+                className="font-bold underline decoration-red-400 hover:text-white cursor-pointer ml-2 shrink-0"
+              >
+                Log In
+              </button>
+            </div>
+          )}
         </label>
 
         {/* Password Field */}
@@ -257,7 +357,7 @@ export default function AthleteSignUp({
         {/* Submit Button */}
         <button
           type="submit"
-          disabled={loading || Boolean(successMessage)}
+          disabled={loading || Boolean(successMessage) || isEmailTaken}
           className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#A60E13] py-3.5 text-xs font-bold uppercase tracking-widest text-white transition hover:bg-[#BF1218] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer shadow-md shadow-[#A60E13]/30"
         >
           {loading ? (

@@ -7,6 +7,7 @@ import type {
 } from "../../types/organizer"
 import IdCardReviewModal from "./components/IdCardReviewModal"
 import PaymentProofModal from "./components/PaymentProofModal"
+import { STANDARD_ATHLETE_AVATAR } from "../../utils/constants"
 
 interface VerificationDeskViewProps {
   playerReviews: PlayerReviewItem[]
@@ -123,9 +124,12 @@ export default function VerificationDeskView({
                   <div className="flex items-center gap-3.5">
                     <div className="relative h-12 w-12 sm:h-14 sm:w-14 shrink-0 overflow-hidden rounded-xl border border-white/20 bg-[#1C1C1E]">
                       <img
-                        src={player.avatarUrl}
+                        src={player.avatarUrl || STANDARD_ATHLETE_AVATAR}
                         alt={player.playerName}
                         className="h-full w-full object-cover"
+                        onError={(e) => {
+                          e.currentTarget.src = STANDARD_ATHLETE_AVATAR
+                        }}
                       />
                       <span className="absolute bottom-0 right-0 rounded-tl-md bg-[#A60E13] px-1 font-mono text-[9px] font-bold text-white">
                         #{player.jerseyNumber}

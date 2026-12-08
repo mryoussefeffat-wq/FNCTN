@@ -1,5 +1,6 @@
 import { useState } from "react"
 import type { UniversityTeamClearance } from "../../../types/universityAdmin"
+import { STANDARD_TEAM_LOGO } from "../../../utils/constants"
 
 interface TeamClearanceModalProps {
   clearance: UniversityTeamClearance | null
@@ -46,9 +47,12 @@ export default function TeamClearanceModal({
         <div className="flex items-center justify-between border-b border-[#1F1F24] pb-4">
           <div className="flex items-center gap-3">
             <img
-              src={clearance.teamLogoUrl}
+              src={clearance.teamLogoUrl || STANDARD_TEAM_LOGO}
               alt={clearance.teamName}
               className="h-12 w-12 rounded-xl object-cover border border-[#1F1F24]"
+              onError={(e) => {
+                e.currentTarget.src = STANDARD_TEAM_LOGO
+              }}
             />
             <div>
               <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#A60E13]">

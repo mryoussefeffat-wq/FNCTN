@@ -1,5 +1,6 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import type { UniversityStudentReview } from "../../../types/universityAdmin"
+import { STANDARD_ATHLETE_AVATAR } from "../../../utils/constants"
 
 interface StudentIdInspectModalProps {
   student: UniversityStudentReview | null
@@ -20,15 +21,41 @@ export default function StudentIdInspectModal({
 }: StudentIdInspectModalProps) {
   const [activeCard, setActiveCard] = useState<CardViewMode>("student_id")
   const [zoomLevel, setZoomLevel] = useState<1 | 1.5 | 2>(1)
+  const [hasImageError, setHasImageError] = useState(false)
+
+  // Reset zoom and error states on card or student switch
+  useEffect(() => {
+    setHasImageError(false)
+    setZoomLevel(1)
+  }, [activeCard, student?.id])
 
   if (!isOpen || !student) return null
 
-  const currentImageUrl =
+  const rawImageUrl =
     activeCard === "student_id"
       ? student.studentIdCardUrl
       : activeCard === "nat_front"
         ? student.nationalIdFrontUrl
         : student.nationalIdBackUrl
+
+  function resolveDocUrl(url?: string): string {
+    if (!url) return ""
+    const trimmed = url.trim()
+    if (!trimmed) return ""
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("data:")) {
+      return trimmed
+    }
+    return `https://zgovjeanftxcpqtjqimd.supabase.co/storage/v1/object/public/athlete-documents/${trimmed}`
+  }
+
+  const currentImageUrl = resolveDocUrl(rawImageUrl)
+
+  const activeCardLabel =
+    activeCard === "student_id"
+      ? "Student ID Card"
+      : activeCard === "nat_front"
+        ? "National ID Front"
+        : "National ID Back"
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-5 backdrop-blur-md overflow-y-auto">
@@ -61,7 +88,7 @@ export default function StudentIdInspectModal({
           {/* Document Inspection Panel (7 cols) */}
           <div className="lg:col-span-7 flex flex-col space-y-3">
             {/* Document Selector Pills */}
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 font-mono text-xs">
                 <button
                   type="button"
@@ -72,7 +99,7 @@ export default function StudentIdInspectModal({
                       : "bg-[#1C1C1E] text-[#8E8E93] hover:text-white"
                   }`}
                 >
-                  🎓 University Student ID
+                  🎓 Student ID
                 </button>
                 <button
                   type="button"
@@ -98,26 +125,64 @@ export default function StudentIdInspectModal({
                 </button>
               </div>
 
-              {/* Zoom Toggle */}
-              <button
-                type="button"
-                onClick={() => setZoomLevel((prev) => (prev === 1 ? 1.5 : prev === 1.5 ? 2 : 1))}
-                className="flex items-center gap-1 rounded-xl border border-[#1F1F24] bg-[#1C1C1E] px-2.5 py-1 font-mono text-[11px] text-[#8E8E93] hover:text-white transition cursor-pointer"
-              >
-                <span>🔍 {zoomLevel}x</span>
-              </button>
+              {/* Action Buttons: Zoom & Open High-Res */}
+              <div className="flex items-center gap-1.5">
+                {currentImageUrl && !hasImageError && (
+                  <a
+                    href={currentImageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1 rounded-xl border border-[#1F1F24] bg-[#1C1C1E] px-2.5 py-1 font-mono text-[11px] text-[#8E8E93] hover:text-white transition"
+                    title="Open high resolution document in new tab"
+                  >
+                    <span>↗ High-Res</span>
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setZoomLevel((prev) => (prev === 1 ? 1.5 : prev === 1.5 ? 2 : 1))}
+                  className="flex items-center gap-1 rounded-xl border border-[#1F1F24] bg-[#1C1C1E] px-2.5 py-1 font-mono text-[11px] text-[#8E8E93] hover:text-white transition cursor-pointer"
+                >
+                  <span>🔍 {zoomLevel}x</span>
+                </button>
+              </div>
             </div>
 
             {/* Document Display Window */}
-            <div className="relative min-h-[260px] sm:min-h-[320px] max-h-[380px] w-full overflow-hidden rounded-2xl border border-[#1F1F24] bg-[#000000] flex items-center justify-center p-2">
-              <img
-                src={currentImageUrl}
-                alt="Identification Document"
-                style={{ transform: `scale(${zoomLevel})` }}
-                className="max-h-full max-w-full rounded-lg object-contain transition-transform duration-200"
-              />
-              <div className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-0.5 font-mono text-[10px] text-[#8E8E93] backdrop-blur-sm">
-                Document {activeCard === "student_id" ? "Student ID" : activeCard === "nat_front" ? "National ID Front" : "National ID Back"}
+            <div className="relative min-h-[280px] sm:min-h-[340px] max-h-[400px] w-full overflow-hidden rounded-2xl border border-[#1F1F24] bg-[#000000] flex items-center justify-center p-3">
+              {hasImageError || !currentImageUrl ? (
+                <div className="flex flex-col items-center justify-center p-6 text-center space-y-3">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1C1C1E] border border-[#1F1F24] text-2xl text-[#8E8E93]">
+                    📄
+                  </div>
+                  <div>
+                    <p className="font-sans font-bold text-sm text-white">Document Preview Unavailable</p>
+                    <p className="mt-1 font-mono text-[11px] text-[#8E8E93] max-w-xs">
+                      {activeCard === "student_id"
+                        ? "No student ID card was uploaded by this athlete yet."
+                        : activeCard === "nat_front"
+                          ? "National ID front image was not uploaded or is inaccessible."
+                          : "National ID back image was not uploaded or is inaccessible."}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-amber-500/10 border border-amber-500/30 px-3 py-1 font-mono text-[10px] text-amber-400 font-bold">
+                    Action Required
+                  </span>
+                </div>
+              ) : (
+                <img
+                  key={currentImageUrl}
+                  src={currentImageUrl}
+                  alt={`Student Document: ${activeCardLabel}`}
+                  onError={() => setHasImageError(true)}
+                  style={{ transform: `scale(${zoomLevel})` }}
+                  className="max-h-full max-w-full rounded-lg object-contain transition-transform duration-200"
+                />
+              )}
+
+              <div className="absolute bottom-2 left-2 rounded-md bg-black/80 px-2 py-0.5 font-mono text-[10px] text-[#8E8E93] backdrop-blur-sm border border-white/5">
+                Viewing: {activeCardLabel}
               </div>
             </div>
           </div>
@@ -131,9 +196,12 @@ export default function StudentIdInspectModal({
 
               <div className="flex items-center gap-3">
                 <img
-                  src={student.avatarUrl}
+                  src={student.avatarUrl || STANDARD_ATHLETE_AVATAR}
                   alt={student.studentName}
                   className="h-12 w-12 rounded-xl object-cover border border-[#1F1F24]"
+                  onError={(e) => {
+                    e.currentTarget.src = STANDARD_ATHLETE_AVATAR
+                  }}
                 />
                 <div>
                   <h4 className="font-sans font-bold text-sm text-white">{student.studentName}</h4>

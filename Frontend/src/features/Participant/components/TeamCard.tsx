@@ -1,5 +1,6 @@
 import { useState } from "react"
 import type { ParticipantTeam, TeamMember } from "../../../types/participant"
+import { STANDARD_ATHLETE_AVATAR, STANDARD_TEAM_LOGO } from "../../../utils/constants"
 
 interface TeamCardProps {
   team: ParticipantTeam
@@ -21,10 +22,12 @@ export default function TeamCard({
   const [imgFailed, setImgFailed] = useState(false)
 
   const isCaptain = team.captainId === userId
-  const totalRoster = team.roster.length
-  const verifiedCount = team.roster.filter((m) => m.verificationStatus === "verified").length
+  const totalRoster = team.roster?.length || 0
+  const verifiedCount = team.roster?.filter((m) => m.verificationStatus === "verified").length || 0
+  const isFullyVerified = totalRoster > 0 && verifiedCount === totalRoster
   const verificationPercent =
     totalRoster > 0 ? Math.round((verifiedCount / totalRoster) * 100) : 0
+
 
   function handleCopyCode() {
     navigator.clipboard.writeText(team.code)
@@ -46,12 +49,14 @@ export default function TeamCard({
         <div className="flex items-center gap-3.5 sm:gap-4">
           <div className="relative h-14 w-14 sm:h-16 sm:w-16 shrink-0 overflow-hidden rounded-2xl border border-white/20 bg-[#1C1C1E] shadow-md flex items-center justify-center">
             {imgFailed ? (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#A60E13] to-[#590709] text-base sm:text-lg font-black text-white font-mono shadow-inner">
-                {team.name.slice(0, 2).toUpperCase()}
-              </div>
+              <img
+                src={STANDARD_TEAM_LOGO}
+                alt={team.name}
+                className="h-full w-full object-cover"
+              />
             ) : (
               <img
-                src={team.logoUrl}
+                src={team.logoUrl || STANDARD_TEAM_LOGO}
                 alt={team.name}
                 className="h-full w-full object-cover"
                 onError={() => setImgFailed(true)}
@@ -125,18 +130,19 @@ export default function TeamCard({
             Team Clearance:{" "}
             <strong className="text-white">{verifiedCount} / {totalRoster} IDs Verified</strong>
           </span>
-          <span className={verificationPercent === 100 ? "text-emerald-400 font-bold" : "text-amber-400 font-bold"}>
+          <span className={isFullyVerified ? "text-emerald-400 font-bold" : "text-amber-400 font-bold"}>
             {verificationPercent}% Verified
           </span>
         </div>
         <div className="h-1.5 w-full bg-[#1F1F24] rounded-full overflow-hidden">
           <div
             className={`h-full rounded-full transition-all duration-500 ${
-              verificationPercent === 100 ? "bg-emerald-500" : "bg-[#A60E13]"
+              isFullyVerified ? "bg-emerald-500" : "bg-[#A60E13]"
             }`}
             style={{ width: `${verificationPercent}%` }}
           />
         </div>
+
       </div>
 
       {/* Tournament Entries Snapshot */}
@@ -208,9 +214,12 @@ export default function TeamCard({
                 <div className="flex items-center gap-3">
                   <div className="relative">
                     <img
-                      src={player.avatarUrl}
+                      src={player.avatarUrl || STANDARD_ATHLETE_AVATAR}
                       alt={player.name}
                       className="h-9 w-9 rounded-xl object-cover border border-white/10"
+                      onError={(e) => {
+                        e.currentTarget.src = STANDARD_ATHLETE_AVATAR
+                      }}
                     />
                     <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#A60E13] text-[8px] font-black text-white">
                       #{player.jerseyNumber}
@@ -238,6 +247,10 @@ export default function TeamCard({
                   {player.verificationStatus === "verified" ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[9px] font-bold text-emerald-400 uppercase">
                       <span>✓</span> IDs Cleared
+                    </span>
+                  ) : player.verificationStatus === "under_review" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[9px] font-bold text-amber-400 uppercase">
+                      <span>⏳</span> Under Review
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-full border border-[#A60E13]/50 bg-[#A60E13]/15 px-2.5 py-0.5 font-mono text-[9px] font-bold text-[#A60E13] uppercase">

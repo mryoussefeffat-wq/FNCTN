@@ -7,6 +7,7 @@ interface IdUploadDropzoneProps {
   documentType: "student_id" | "national_id"
   doc: AthleteDocument
   onUpdateDoc: (newDoc: AthleteDocument) => void
+  onUploadFile?: (file: File, documentType: "student_id" | "national_id") => Promise<unknown>
 }
 
 export default function IdUploadDropzone({
@@ -15,11 +16,12 @@ export default function IdUploadDropzone({
   documentType,
   doc,
   onUpdateDoc,
+  onUploadFile,
 }: IdUploadDropzoneProps) {
   const [isDragging, setIsDragging] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  function handleFileSelection(file: File) {
+  async function handleFileSelection(file: File) {
     if (!file.type.startsWith("image/") && file.type !== "application/pdf") {
       alert("Please upload an image file (JPG, PNG) or PDF of your official document.")
       return
@@ -33,6 +35,25 @@ export default function IdUploadDropzone({
       fileUrl: objectUrl,
       uploadedAt: new Date().toISOString(),
     })
+
+    if (onUploadFile) {
+      try {
+        const res = (await onUploadFile(file, documentType)) as
+          | { fileUrl?: string; verificationStatus?: VerificationStatus }
+          | undefined
+        if (res?.fileUrl) {
+          onUpdateDoc({
+            type: documentType,
+            status: res.verificationStatus || "under_review",
+            fileName: file.name,
+            fileUrl: res.fileUrl,
+            uploadedAt: new Date().toISOString(),
+          })
+        }
+      } catch (err) {
+        console.error("Upload failed:", err)
+      }
+    }
   }
 
   function handleDrop(e: React.DragEvent) {

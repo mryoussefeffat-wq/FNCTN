@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import type {
   AthleteProfile,
   ParticipantTeam,
@@ -14,6 +14,7 @@ interface PlayerDashboardProps {
   alerts: ParticipantAlert[]
   onNavigate: (tab: "dashboard" | "profile" | "teams" | "settings") => void
   onOpenFanHub?: () => void
+  loading?: boolean
 }
 
 export default function PlayerDashboard({
@@ -23,13 +24,34 @@ export default function PlayerDashboard({
   alerts,
   onNavigate,
   onOpenFanHub,
+  loading = false,
 }: PlayerDashboardProps) {
-  const [activeAlerts, setActiveAlerts] = useState<ParticipantAlert[]>(alerts)
+  const [dismissedIds, setDismissedIds] = useState<string[]>(() => {
+    try {
+      const saved = sessionStorage.getItem("fnctn_dismissed_alerts")
+      return saved ? JSON.parse(saved) : []
+    } catch {
+      return []
+    }
+  })
+  const [activeAlerts, setActiveAlerts] = useState<ParticipantAlert[]>(() =>
+    alerts.filter((a) => !dismissedIds.includes(a.id)),
+  )
   const [passModalOpen, setPassModalOpen] = useState(false)
   const nextMatch = matches[0]
 
+  useEffect(() => {
+    setActiveAlerts(alerts.filter((a) => !dismissedIds.includes(a.id)))
+  }, [alerts, dismissedIds])
+
   function dismissAlert(alertId: string) {
-    setActiveAlerts((prev) => prev.filter((a) => a.id !== alertId))
+    setDismissedIds((prev) => {
+      const next = [...prev, alertId]
+      try {
+        sessionStorage.setItem("fnctn_dismissed_alerts", JSON.stringify(next))
+      } catch {}
+      return next
+    })
   }
 
   function handleAlertAction(target?: "profile" | "teams" | "match_pass") {
@@ -50,12 +72,12 @@ export default function PlayerDashboard({
           <div className="flex items-center gap-3.5 sm:gap-4">
             <div className="relative shrink-0">
               <img
-                src={athlete.photoUrl}
+                src={athlete.photoUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb"}
                 alt={`${athlete.firstName} ${athlete.lastName}`}
                 className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl object-cover border-2 border-white/20 shadow-xl"
               />
               <span className="absolute -bottom-1.5 -right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[#A60E13] text-[10px] font-black text-white shadow-md border-2 border-[#0A0A0A]">
-                #{athlete.jerseyNumber}
+                #{athlete.jerseyNumber || "-"}
               </span>
             </div>
 
@@ -68,9 +90,13 @@ export default function PlayerDashboard({
                   <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-400 uppercase">
                     <span>✓</span> Verified Student Athlete
                   </span>
-                ) : (
+                ) : athlete.overallVerificationStatus === "under_review" ? (
                   <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-400 uppercase">
                     <span>⏳</span> ID Under Review
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-[#1C1C1E] border border-[#1F1F24] px-2 py-0.5 font-mono text-[10px] font-bold text-[#8E8E93] uppercase">
+                    <span>⚪</span> ID Clearance Pending
                   </span>
                 )}
               </div>
@@ -91,28 +117,38 @@ export default function PlayerDashboard({
             </div>
           </div>
 
-          {/* Quick CTA: Open Match Day Pass */}
+          {/* Quick CTA */}
           <div className="flex items-center gap-2 sm:self-center">
-            <button
-              type="button"
-              onClick={() => setPassModalOpen(true)}
-              className="flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
-            >
-              <span>Digital Match Pass</span>
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
+            {team ? (
+              <button
+                type="button"
+                onClick={() => setPassModalOpen(true)}
+                className="flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
               >
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <line x1="7" y1="8" x2="17" y2="8" />
-                <line x1="7" y1="12" x2="13" y2="12" />
-                <line x1="7" y1="16" x2="10" y2="16" />
-              </svg>
-            </button>
+                <span>Digital Match Pass</span>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                >
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <line x1="7" y1="8" x2="17" y2="8" />
+                  <line x1="7" y1="12" x2="13" y2="12" />
+                  <line x1="7" y1="16" x2="10" y2="16" />
+                </svg>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigate("teams")}
+                className="flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
+              >
+                <span>+ Join or Create Team</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -168,18 +204,20 @@ export default function PlayerDashboard({
                 <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
                   {alert.actionText && (
                     <button
+                      id={`alert-action-${alert.id}`}
                       type="button"
                       onClick={() => handleAlertAction(alert.actionTarget)}
-                      className="min-h-[36px] rounded-lg bg-white px-3.5 py-1.5 font-mono text-xs font-bold uppercase text-black hover:bg-white/90 transition cursor-pointer"
+                      className="min-h-[36px] rounded-lg bg-white px-3.5 py-1.5 font-mono text-xs font-bold uppercase text-black hover:bg-white/90 transition cursor-pointer active:scale-95 shadow-sm"
                     >
                       {alert.actionText}
                     </button>
                   )}
                   <button
+                    id={`alert-dismiss-${alert.id}`}
                     type="button"
                     onClick={() => dismissAlert(alert.id)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1F1F24] text-[#8E8E93] hover:text-white transition cursor-pointer"
-                    aria-label="Dismiss alert"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1F1F24] text-[#8E8E93] hover:text-white transition cursor-pointer active:scale-95"
+                    aria-label={`Dismiss alert ${alert.title}`}
                   >
                     ✕
                   </button>
@@ -213,14 +251,14 @@ export default function PlayerDashboard({
             {/* Team 1 */}
             <div className="md:col-span-5 flex items-center gap-4">
               <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-[#1C1C1E] border border-white/10 font-mono text-base font-black text-white">
-                CW
+                {team?.name ? team.name.slice(0, 2).toUpperCase() : "FA"}
               </div>
               <div className="min-w-0">
                 <span className="font-mono text-[10px] text-[#A60E13] uppercase font-bold">
                   Your Team
                 </span>
                 <h3 className="font-sans font-bold text-lg sm:text-xl text-white truncate">
-                  {team?.name || "Cairo Wolves FC"}
+                  {team?.name || "Free Agent"}
                 </h3>
                 <p className="text-xs text-[#8E8E93] truncate">{athlete.university}</p>
               </div>
@@ -249,8 +287,16 @@ export default function PlayerDashboard({
                   {nextMatch.opponentUniversity}
                 </p>
               </div>
-              <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-[#1C1C1E] border border-white/10 font-mono text-base font-black text-white order-1 md:order-2">
-                {nextMatch.opponentLogo}
+              <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-[#1C1C1E] border border-white/10 font-mono text-base font-black text-white order-1 md:order-2 overflow-hidden">
+                {nextMatch.opponentLogo?.startsWith("http") || nextMatch.opponentLogo?.startsWith("/") ? (
+                  <img
+                    src={nextMatch.opponentLogo}
+                    alt={nextMatch.opponentTeam}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  nextMatch.opponentLogo
+                )}
               </div>
             </div>
           </div>
@@ -293,105 +339,132 @@ export default function PlayerDashboard({
           </div>
         </section>
       ) : (
-        <section className="rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-6 text-center">
-          <p className="text-sm text-[#8E8E93]">No upcoming matches scheduled currently.</p>
+        <section className="rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-6 sm:p-8 text-center space-y-3 shadow-lg">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1C1C1E] text-xl">
+            ⚽
+          </div>
+          <div>
+            <h3 className="font-sans font-bold text-base sm:text-lg text-white">
+              No Scheduled Matches
+            </h3>
+            <p className="mt-1 text-xs text-[#8E8E93] max-w-md mx-auto leading-relaxed">
+              {!team
+                ? "You are currently registered as an independent Free Agent. Join a campus team or establish one to register for tournament fixtures."
+                : "Your team has no upcoming tournament fixtures scheduled at this time."}
+            </p>
+          </div>
+          {!team && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() => onNavigate("teams")}
+                className="flex items-center gap-1.5 rounded-xl bg-[#A60E13] px-5 py-2 font-mono text-xs font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer active:scale-95 shadow-md shadow-[#A60E13]/30"
+              >
+                <span>Go to Team Hub</span>
+                <span>→</span>
+              </button>
+            </div>
+          )}
         </section>
       )}
 
-      {/* ---------------- 4. ATHLETIC SCOUTING & PERFORMANCE TELEMETRY ---------------- */}
-      <section className="rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#1F1F24] pb-4 gap-2">
-          <div>
-            <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#8E8E93]">
-              Verified Performance
-            </span>
-            <h2 className="mt-1 font-sans font-bold text-xl sm:text-2xl text-white">
-              Athletic Telemetry &amp; Scouting Exposure
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate("profile")}
-            className="font-mono text-xs text-[#A60E13] hover:underline cursor-pointer flex items-center gap-1 self-start sm:self-auto"
-          >
-            <span>Edit Full Profile</span>
-            <span>→</span>
-          </button>
-        </div>
-
-        {/* 5 Stats Cards */}
-        <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-5 sm:gap-3">
-          <div className="rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 text-center">
-            <span className="font-mono text-3xl font-black text-[#A60E13]">
-              {athlete.stats.goals}
-            </span>
-            <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
-              Tournament Goals
-            </span>
-          </div>
-
-          <div className="rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 text-center">
-            <span className="font-mono text-3xl font-black text-white">
-              {athlete.stats.assists}
-            </span>
-            <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
-              Assists
-            </span>
-          </div>
-
-          <div className="rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 text-center">
-            <span className="font-mono text-3xl font-black text-white">
-              {athlete.stats.matchesPlayed}
-            </span>
-            <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
-              Matches Played
-            </span>
-          </div>
-
-          <div className="rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 text-center">
-            <span className="font-mono text-3xl font-black text-[#A60E13]">
-              {athlete.stats.mvpAwards}
-            </span>
-            <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
-              MVP Accolades
-            </span>
-          </div>
-
-          <div className="col-span-2 sm:col-span-1 rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 text-center">
-            <span className="font-mono text-3xl font-black text-emerald-400">
-              {athlete.stats.topSpeedKmH}
-              <span className="text-xs font-normal text-[#8E8E93]"> km/h</span>
-            </span>
-            <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
-              Top Sprint Speed
-            </span>
-          </div>
-        </div>
-
-        {/* Scout Radar Banner */}
-        <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#A60E13]/30 bg-[#A60E13]/10 p-3.5 text-xs">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#A60E13] text-white text-base">
-              🔭
-            </span>
+      {/* ---------------- 4. ATHLETIC SCOUTING & PERFORMANCE TELEMETRY (DEACTIVATED) ---------------- */}
+      {/* Deactivated for the moment: Verified Performance & Athletic Telemetry */}
+      {false && (
+        <section className="rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 shadow-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#1F1F24] pb-4 gap-2">
             <div>
-              <p className="font-sans font-bold text-white">
-                {athlete.scoutViews} Certified Scout Views this Season
-              </p>
-              <p className="text-[11px] text-white/80 font-normal">
-                Scouts from Al Ahly SC, ENPPI, and Pyramids FC are tracking your stats. Private ID documents remain hidden.
-              </p>
+              <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#8E8E93]">
+                Verified Performance
+              </span>
+              <h2 className="mt-1 font-sans font-bold text-xl sm:text-2xl text-white">
+                Athletic Telemetry &amp; Scouting Exposure
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate("profile")}
+              className="font-mono text-xs text-[#A60E13] hover:underline cursor-pointer flex items-center gap-1 self-start sm:self-auto"
+            >
+              <span>Edit Full Profile</span>
+              <span>→</span>
+            </button>
+          </div>
+
+          {/* 5 Stats Cards */}
+          <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-5 sm:gap-3">
+            <div className="rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 text-center">
+              <span className="font-mono text-3xl font-black text-[#A60E13]">
+                {athlete.stats.goals}
+              </span>
+              <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
+                Tournament Goals
+              </span>
+            </div>
+
+            <div className="rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 text-center">
+              <span className="font-mono text-3xl font-black text-white">
+                {athlete.stats.assists}
+              </span>
+              <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
+                Assists
+              </span>
+            </div>
+
+            <div className="rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 text-center">
+              <span className="font-mono text-3xl font-black text-white">
+                {athlete.stats.matchesPlayed}
+              </span>
+              <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
+                Matches Played
+              </span>
+            </div>
+
+            <div className="rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 text-center">
+              <span className="font-mono text-3xl font-black text-[#A60E13]">
+                {athlete.stats.mvpAwards}
+              </span>
+              <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
+                MVP Accolades
+              </span>
+            </div>
+
+            <div className="col-span-2 sm:col-span-1 rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 text-center">
+              <span className="font-mono text-3xl font-black text-emerald-400">
+                {athlete.stats.topSpeedKmH}
+                <span className="text-xs font-normal text-[#8E8E93]"> km/h</span>
+              </span>
+              <span className="mt-1 block font-mono text-[10px] uppercase tracking-wider text-[#8E8E93]">
+                Top Sprint Speed
+              </span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate("profile")}
-            className="min-h-[36px] rounded-lg border border-[#A60E13] bg-[#A60E13] px-3.5 py-1.5 font-mono text-xs font-bold uppercase text-white hover:bg-[#BF1218] transition cursor-pointer self-start sm:self-auto shrink-0"
-          >
-            Manage Public Stats
-          </button>
-        </div>
-      </section>
+
+          {/* Scout Radar Banner */}
+          <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#A60E13]/30 bg-[#A60E13]/10 p-3.5 text-xs">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#A60E13] text-white text-base">
+                🔭
+              </span>
+              <div>
+                <p className="font-sans font-bold text-white">
+                  {athlete.scoutViews} Certified Scout Views this Season
+                </p>
+                <p className="text-[11px] text-white/80 font-normal">
+                  Scouts from Al Ahly SC, ENPPI, and Pyramids FC are tracking your stats. Private ID documents remain hidden.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate("profile")}
+              className="min-h-[36px] rounded-lg border border-[#A60E13] bg-[#A60E13] px-3.5 py-1.5 font-mono text-xs font-bold uppercase text-white hover:bg-[#BF1218] transition cursor-pointer self-start sm:self-auto shrink-0"
+            >
+              Manage Public Stats
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* ---------------- 5. TEAM ROSTER SNAPSHOT & FAN HUB CROSS LINK ---------------- */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -413,7 +486,7 @@ export default function PlayerDashboard({
               <div className="mt-4">
                 <div className="flex items-center gap-3">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#1C1C1E] border border-white/10 font-mono text-sm font-bold text-white">
-                    CW
+                    {team.name ? team.name.slice(0, 2).toUpperCase() : "TM"}
                   </div>
                   <div>
                     <h3 className="font-sans font-bold text-lg text-white">{team.name}</h3>
@@ -423,18 +496,38 @@ export default function PlayerDashboard({
                   </div>
                 </div>
 
-                <div className="mt-4 rounded-xl border border-[#1F1F24] bg-[#000000] p-3 text-xs">
-                  <div className="flex justify-between text-[#8E8E93] mb-1 font-mono text-[11px]">
-                    <span>Team Clearance</span>
-                    <span className="text-emerald-400 font-bold">100% IDs Verified</span>
-                  </div>
-                  <div className="h-1.5 w-full bg-[#1F1F24] rounded-full overflow-hidden">
-                    <div className="h-full bg-emerald-500 rounded-full w-full" />
-                  </div>
-                  <p className="mt-2 text-[11px] text-[#8E8E93]">
-                    Eligible for official Egyptian Collegiate Football Cup bracket seeding.
-                  </p>
-                </div>
+                {(() => {
+                  const totalRoster = team.roster?.length || 0
+                  const verifiedRosterCount =
+                    team.roster?.filter((m) => m.verificationStatus === "verified").length || 0
+                  const teamPercent =
+                    totalRoster > 0 ? Math.round((verifiedRosterCount / totalRoster) * 100) : 0
+                  const isFullyVerified = teamPercent === 100 && totalRoster > 0
+
+                  return (
+                    <div className="mt-4 rounded-xl border border-[#1F1F24] bg-[#000000] p-3 text-xs">
+                      <div className="flex justify-between text-[#8E8E93] mb-1 font-mono text-[11px]">
+                        <span>Team Clearance</span>
+                        <span className={isFullyVerified ? "text-emerald-400 font-bold" : "text-amber-400 font-bold"}>
+                          {verifiedRosterCount} / {totalRoster} IDs Verified ({teamPercent}%)
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full bg-[#1F1F24] rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            isFullyVerified ? "bg-emerald-500" : "bg-[#A60E13]"
+                          }`}
+                          style={{ width: `${teamPercent}%` }}
+                        />
+                      </div>
+                      <p className="mt-2 text-[11px] text-[#8E8E93]">
+                        {isFullyVerified
+                          ? "All team members verified. Eligible for official tournament bracket seeding."
+                          : "Clearance pending: all roster members must submit official IDs before tournament registration."}
+                      </p>
+                    </div>
+                  )
+                })()}
               </div>
             ) : (
               <div className="mt-4 py-4 text-center">
@@ -513,7 +606,7 @@ export default function PlayerDashboard({
         onClose={() => setPassModalOpen(false)}
         athlete={athlete}
         match={nextMatch}
-        teamName={team?.name || "Cairo Wolves FC"}
+        teamName={team?.name || athlete.university || "Free Agent"}
       />
     </div>
   )

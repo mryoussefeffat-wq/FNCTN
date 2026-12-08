@@ -1,112 +1,116 @@
-"""Pydantic schemas for Authentication."""
+"""Pydantic schemas for Authentication and Athlete Onboarding."""
 
-from typing import Optional, Literal
-from datetime import datetime
+from typing import List, Optional, Literal
 from pydantic import BaseModel, EmailStr, Field
 
 
-UserRole = Literal["participant", "organizer", "scouter", "admin"]
+UserRole = Literal["participant", "organizer", "university", "scout", "admin"]
 
 
-class SignUpRequest(BaseModel):
+class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8, description="Password (minimum 8 characters)")
-    full_name: str = Field(..., min_length=2, max_length=100, description="Full name of user")
-    role: Optional[UserRole] = Field(default="participant", description="User role in the system")
-    university_id: Optional[int] = Field(default=None, description="Optional university ID")
-
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "email": "athlete@example.com",
-                "password": "strong_password_123",
-                "full_name": "Karim Hassan",
-                "role": "participant",
-                "university_id": 1,
-            }
-        }
-    }
+    fullName: Optional[str] = None
+    role: Optional[UserRole] = "participant"
 
 
-class SignUpResponse(BaseModel):
-    id: int
-    email: EmailStr
-    full_name: str
-    role: str
-    university_id: Optional[int] = None
-    created_at: Optional[datetime] = None
+class RegisterResponse(BaseModel):
+    userId: str
+    email: str
+    tempToken: str
+    nextStep: Literal["onboarding"] = "onboarding"
 
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "id": 1,
-                "email": "athlete@example.com",
-                "full_name": "Karim Hassan",
-                "role": "participant",
-                "university_id": 1,
-                "created_at": "2026-10-03T12:00:00Z",
-            }
-        }
-    }
+
+class CheckEmailResponse(BaseModel):
+    email: str
+    exists: bool
+    available: bool
+
+
+class AthleteOnboardingRequest(BaseModel):
+    firstName: str = Field(..., min_length=1, max_length=100)
+    lastName: str = Field(..., min_length=1, max_length=100)
+    phoneNumber: str = Field(..., min_length=5, max_length=50)
+    gender: Literal["Male", "Female"]
+    age: int = Field(..., ge=15, le=45)
+    sports: List[str] = Field(default_factory=lambda: ["Football"])
+    university: str = Field(..., min_length=2, max_length=150)
+    bio: Optional[str] = Field(default="", max_length=500)
+
+
+class AthleteOnboardingProfile(BaseModel):
+    firstName: str
+    lastName: str
+    email: str
+    phoneNumber: str
+    gender: Literal["Male", "Female"]
+    age: int
+    sports: List[str]
+    university: str
+    bio: Optional[str] = None
+
+
+class AthleteOnboardingResponse(BaseModel):
+    profileId: str
+    accessToken: str
+    refreshToken: str
+    profile: AthleteOnboardingProfile
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str = Field(..., min_length=8, description="User password")
+    password: str = Field(..., min_length=6)
 
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "email": "athlete@example.com",
-                "password": "strong_password_123",
-            }
-        }
-    }
+
+class AuthUser(BaseModel):
+    id: str
+    email: str
+    fullName: str
+    role: UserRole = "participant"
+    universityId: Optional[str] = None
+    isOnboardingComplete: bool = True
+    avatarUrl: Optional[str] = None
 
 
 class LoginResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-                "token_type": "bearer",
-            }
-        }
-    }
+    accessToken: str
+    refreshToken: str
+    user: AuthUser
 
 
-class UserMeResponse(BaseModel):
-    id: int
+class ForgotPasswordRequest(BaseModel):
     email: EmailStr
-    full_name: str
-    role: str
-    university_id: Optional[int] = None
-    created_at: Optional[datetime] = None
 
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "id": 1,
-                "email": "athlete@example.com",
-                "full_name": "Karim Hassan",
-                "role": "participant",
-                "university_id": 1,
-                "created_at": "2026-10-03T12:00:00Z",
-            }
-        }
-    }
+
+class ForgotPasswordResponse(BaseModel):
+    message: str = "If an account with that email exists, reset instructions have been sent."
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    newPassword: str = Field(..., min_length=8)
+
+
+class ResetPasswordResponse(BaseModel):
+    message: str = "Password has been successfully reset."
 
 
 class LogoutResponse(BaseModel):
-    message: str
+    message: str = "Successfully logged out"
 
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "message": "Successfully logged out"
-            }
-        }
-    }
+
+# Backward compatibility aliases
+class SignUpRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+    full_name: Optional[str] = "Athlete"
+    role: Optional[str] = "participant"
+    university_id: Optional[str] = None
+
+
+class SignUpResponse(BaseModel):
+    id: str
+    email: str
+    full_name: str
+    role: str
+    university_id: Optional[str] = None

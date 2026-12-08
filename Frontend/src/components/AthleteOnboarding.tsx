@@ -1,6 +1,9 @@
-import { useState, type FormEvent } from "react"
+import { useState, useEffect, type FormEvent } from "react"
 import { POPULAR_SPORTS, UNIVERSITIES } from "../utils/constants"
 import { validateAthleteOnboarding } from "../utils/validation"
+import { submitAthleteOnboarding } from "../services/authService"
+import { apiClient } from "../services/apiClient"
+import type { ApiProblemDetails } from "../types/api"
 
 export interface AthleteProfileData {
   firstName: string
@@ -17,6 +20,8 @@ export interface AthleteProfileData {
 interface AthleteOnboardingProps {
   initialData: {
     email: string
+    userId?: string
+    tempToken?: string
   }
   onComplete: (profile: AthleteProfileData) => void
 }
@@ -28,8 +33,8 @@ export default function AthleteOnboarding({
   const [firstName, setFirstName] = useState("")
   const [lastName, setLastName] = useState("")
   const [phoneNumber, setPhoneNumber] = useState("")
-  const [gender, setGender] = useState("")
-  const [age, setAge] = useState("")
+  const [gender, setGender] = useState("Male")
+  const [age, setAge] = useState("20")
   const [selectedSports, setSelectedSports] = useState<string[]>(["Football"])
   const [university, setUniversity] = useState(UNIVERSITIES[0])
   const [customUniversity, setCustomUniversity] = useState("")
@@ -37,6 +42,17 @@ export default function AthleteOnboarding({
 
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // Persist tempToken into apiClient session if supplied via props or storage
+  useEffect(() => {
+    const token =
+      initialData.tempToken ||
+      localStorage.getItem("fnctn_temp_token") ||
+      apiClient.getStoredToken()
+    if (token) {
+      apiClient.setStoredToken(token)
+    }
+  }, [initialData.tempToken])
 
   function toggleSport(sport: string) {
     setSelectedSports((prev) => {
@@ -54,7 +70,7 @@ export default function AthleteOnboarding({
     })
   }
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setError(null)
 
@@ -78,17 +94,64 @@ export default function AthleteOnboarding({
     })
 
     if (!validation.valid) {
+      console.warn("[Onboarding Validation Error]", validation.error)
       setError(validation.error || "Please check your inputs.")
       return
     }
 
     setIsSubmitting(true)
 
-    setTimeout(() => {
+    try {
+      let pendingUserId = initialData.userId
+      let pendingEmail = initialData.email
+      try {
+        const raw = localStorage.getItem("fnctn_pending_user")
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (!pendingUserId && parsed.userId) pendingUserId = parsed.userId
+          if (!pendingEmail && parsed.email) pendingEmail = parsed.email
+        }
+      } catch {
+        // ignore json error
+      }
+
+      const tokenToUse =
+        initialData.tempToken ||
+        localStorage.getItem("fnctn_temp_token") ||
+        apiClient.getStoredToken() ||
+        undefined
+      const userIdToUse = pendingUserId || undefined
+
+      if (tokenToUse) {
+        apiClient.setStoredToken(tokenToUse)
+      }
+
+      const numAge = parseInt(age.trim(), 10) || 20
+      const genderEnum = (gender === "Female" ? "Female" : "Male") as "Male" | "Female"
+
+      const res = await submitAthleteOnboarding(
+        {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          phoneNumber: phoneNumber.trim(),
+          gender: genderEnum,
+          age: numAge,
+          sports: selectedSports,
+          university: finalUniversity,
+          bio: bio.trim(),
+        },
+        tokenToUse,
+        userIdToUse,
+      )
+
+      if (res?.accessToken) {
+        apiClient.setStoredToken(res.accessToken)
+      }
+
       onComplete({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        email: initialData.email,
+        email: pendingEmail || initialData.email || "athlete@fnctn.eg",
         phoneNumber: phoneNumber.trim(),
         gender,
         age: age.trim(),
@@ -96,7 +159,12 @@ export default function AthleteOnboarding({
         university: finalUniversity,
         bio: bio.trim(),
       })
-    }, 400)
+    } catch (err: unknown) {
+      const problem = err as ApiProblemDetails
+      setError(problem?.detail || "Failed to submit athlete onboarding. Please try again.")
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
