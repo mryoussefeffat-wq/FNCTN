@@ -2,7 +2,7 @@ import { useState, useEffect, type FormEvent } from "react"
 import { Phone } from "./PhoneLayout"
 import Logo from "./Logo"
 import Field from "./Field"
-import { loginUser } from "../services/authService"
+import { loginUser, logoutUser } from "../services/authService"
 import type { ApiProblemDetails } from "../types/api"
 
 interface LoginViewProps {
@@ -51,11 +51,11 @@ export default function LoginView({
         }
         onLogin("organizer")
       } else if (userRole === "university") {
-        if (onOpenUniversity) {
-          onOpenUniversity()
-          return
-        }
-        onLogin("university")
+        // University Directorate portal is deactivated for this release
+        await logoutUser()
+        setErrorMessage(
+          "The University Directorate portal is currently unavailable in this release."
+        )
       } else {
         onLogin("athlete")
       }

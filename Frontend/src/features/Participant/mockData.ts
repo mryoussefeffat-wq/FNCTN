@@ -24,7 +24,7 @@ export const EMPTY_ATHLETE_PROFILE: AthleteProfile = {
   heightCm: 0,
   weightKg: 0,
   bio: "",
-  photoUrl: "",
+  photoUrl: STANDARD_ATHLETE_AVATAR,
   studentIdDoc: {
     type: "student_id",
     status: "not_uploaded",
@@ -62,8 +62,7 @@ export const INITIAL_ATHLETE_PROFILE: AthleteProfile = {
   heightCm: 184,
   weightKg: 78,
   bio: "Striker & Season MVP contender. Computer Engineering junior combining physical attacking presence with tactical data analysis. 14 tournament goals in the 2025/2026 season.",
-  photoUrl:
-    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80",
+  photoUrl: STANDARD_ATHLETE_AVATAR,
   studentIdDoc: {
     type: "student_id",
     status: "verified",

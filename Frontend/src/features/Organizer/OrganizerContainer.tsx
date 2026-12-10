@@ -4,23 +4,24 @@ import type {
   CommitteeTournament,
   PlayerReviewItem,
   TeamPaymentItem,
-  LiveMatchControllerState,
   IdVerificationStatus,
   PaymentReviewStatus,
+  OrganizerManagedTeam,
 } from "../../types/organizer"
 import {
   INITIAL_COMMITTEE_TOURNAMENTS,
   INITIAL_PLAYER_REVIEWS,
   INITIAL_TEAM_PAYMENTS,
-  INITIAL_LIVE_MATCH_CONTROLLER,
+  INITIAL_ORGANIZER_TEAMS,
+  INITIAL_UNIVERSITY_PLAYERS,
 } from "./mockData"
 import OrganizerDashboardView from "./OrganizerDashboardView"
 import TournamentSetupView from "./TournamentSetupView"
+import ManageTeamsView from "./ManageTeamsView"
 import VerificationDeskView from "./VerificationDeskView"
-import MatchDayControllerView from "./MatchDayControllerView"
-import CreateTournamentModal from "./components/CreateTournamentModal"
+import FixturesControlView from "./FixturesControlView"
 
-export type OrganizerTab = "dashboard" | "setup" | "review" | "pitch"
+export type OrganizerTab = "dashboard" | "setup" | "teams" | "review" | "pitch"
 
 interface OrganizerContainerProps {
   onBackToLanding: () => void
@@ -40,8 +41,7 @@ export default function OrganizerContainer({
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>("tourn-eg-cup-2026")
   const [playerReviews, setPlayerReviews] = useState<PlayerReviewItem[]>(INITIAL_PLAYER_REVIEWS)
   const [teamPayments, setTeamPayments] = useState<TeamPaymentItem[]>(INITIAL_TEAM_PAYMENTS)
-  const [liveMatch, setLiveMatch] = useState<LiveMatchControllerState>(INITIAL_LIVE_MATCH_CONTROLLER)
-  const [createModalOpen, setCreateModalOpen] = useState(false)
+  const [managedTeams, setManagedTeams] = useState<OrganizerManagedTeam[]>(INITIAL_ORGANIZER_TEAMS)
 
   const selectedTournament =
     tournaments.find((t) => t.id === selectedTournamentId) || tournaments[0]
@@ -72,6 +72,18 @@ export default function OrganizerContainer({
     setTournaments((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
   }
 
+  function handleCreateManagedTeam(newTeam: OrganizerManagedTeam) {
+    setManagedTeams((prev) => [newTeam, ...prev])
+  }
+
+  function handleUpdateManagedTeam(updatedTeam: OrganizerManagedTeam) {
+    setManagedTeams((prev) => prev.map((t) => (t.id === updatedTeam.id ? updatedTeam : t)))
+  }
+
+  function handleDeleteManagedTeam(teamId: string) {
+    setManagedTeams((prev) => prev.filter((t) => t.id !== teamId))
+  }
+
   function handleResolvePlayer(playerId: string, status: IdVerificationStatus, reason?: string) {
     setPlayerReviews((prev) =>
       prev.map((p) => (p.id === playerId ? { ...p, status, rejectionReason: reason } : p))
@@ -82,22 +94,6 @@ export default function OrganizerContainer({
     setTeamPayments((prev) =>
       prev.map((p) => (p.id === paymentId ? { ...p, status, rejectionReason: reason } : p))
     )
-  }
-
-  function handleMatchFinalized(
-    matchId: string,
-    winnerId: string,
-    finalScoreA: number,
-    finalScoreB: number
-  ) {
-    setLiveMatch((prev) => ({
-      ...prev,
-      isEnded: true,
-      clockRunning: false,
-      winnerTeamId: winnerId,
-      teamA: { ...prev.teamA, score: finalScoreA },
-      teamB: { ...prev.teamB, score: finalScoreB },
-    }))
   }
 
   return (
@@ -116,7 +112,7 @@ export default function OrganizerContainer({
               className="flex items-center gap-2 cursor-pointer text-left"
               aria-label="Organizer Home"
             >
-              <Logo size="text-xl sm:text-2xl" subtitle="Committee Directorate" />
+              <Logo size="text-xl sm:text-2xl" subtitle="Committee Pitch Tools" />
             </button>
             <span className="hidden sm:inline-block rounded-md border border-[#A60E13]/40 bg-[#A60E13]/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-[#A60E13]">
               Pitch-Side Staff
@@ -135,7 +131,7 @@ export default function OrganizerContainer({
                 activeTab === "dashboard" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
               }`}
             >
-              Dashboard
+              Organizers Dashboard
             </button>
 
             <button
@@ -148,7 +144,34 @@ export default function OrganizerContainer({
                 activeTab === "setup" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
               }`}
             >
-              Setup &amp; Rules
+              Tournaments Studio
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("teams")
+                window.scrollTo({ top: 0, behavior: "smooth" })
+              }}
+              className={`hover:text-[#A60E13] transition cursor-pointer ${
+                activeTab === "teams" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
+              }`}
+            >
+              Manage Teams
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("pitch")
+                window.scrollTo({ top: 0, behavior: "smooth" })
+              }}
+              className={`flex items-center gap-1.5 hover:text-[#A60E13] transition cursor-pointer ${
+                activeTab === "pitch" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#A60E13] animate-pulse" />
+              <span>Fixtures Control</span>
             </button>
 
             <button
@@ -167,20 +190,6 @@ export default function OrganizerContainer({
                   {pendingIdCount}
                 </span>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("pitch")
-                window.scrollTo({ top: 0, behavior: "smooth" })
-              }}
-              className={`flex items-center gap-1.5 hover:text-[#A60E13] transition cursor-pointer ${
-                activeTab === "pitch" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
-              }`}
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#A60E13] animate-pulse" />
-              <span>Pitch Controller</span>
             </button>
           </nav>
 
@@ -239,7 +248,6 @@ export default function OrganizerContainer({
             tournaments={tournaments}
             pendingIdCount={pendingIdCount}
             pendingFeeCount={pendingFeeCount}
-            onCreateTournamentClick={() => setCreateModalOpen(true)}
             onOpenPitchController={(id) => {
               setSelectedTournamentId(id)
               setActiveTab("pitch")
@@ -264,8 +272,22 @@ export default function OrganizerContainer({
             tournament={selectedTournament}
             allTournaments={tournaments}
             onSelectTournament={(id) => setSelectedTournamentId(id)}
+            onCreateTournament={handleCreateTournament}
             onSaveTournament={handleSaveTournament}
             onDeleteTournament={handleDeleteTournament}
+            onBackToDashboard={() => setActiveTab("dashboard")}
+          />
+        )}
+
+        {activeTab === "teams" && (
+          <ManageTeamsView
+            teams={managedTeams}
+            players={INITIAL_UNIVERSITY_PLAYERS}
+            tournaments={tournaments}
+            onCreateTeam={handleCreateManagedTeam}
+            onUpdateTeam={handleUpdateManagedTeam}
+            onDeleteTeam={handleDeleteManagedTeam}
+            onUpdateTournament={handleSaveTournament}
             onBackToDashboard={() => setActiveTab("dashboard")}
           />
         )}
@@ -281,16 +303,18 @@ export default function OrganizerContainer({
         )}
 
         {activeTab === "pitch" && (
-          <MatchDayControllerView
-            initialMatch={liveMatch}
+          <FixturesControlView
+            tournament={selectedTournament}
+            allTournaments={tournaments}
+            onSelectTournament={(id) => setSelectedTournamentId(id)}
+            onSaveTournament={handleSaveTournament}
             onBackToDashboard={() => setActiveTab("dashboard")}
-            onMatchFinalized={handleMatchFinalized}
           />
         )}
       </main>
 
       {/* ---------------- 3. MOBILE FIXED BOTTOM NAVIGATION ---------------- */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[#1F1F24] bg-[#000000]/95 px-1 pb-[max(0.75rem,calc(0.5rem+env(safe-area-inset-bottom,0px)))] pt-2 backdrop-blur-md md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[#1F1F24] bg-[#000000]/95 px-1 pb-[max(0.75rem,calc(0.5rem+env(safe-area-inset-bottom,0px)))] pt-2 backdrop-blur-md md:hidden">
         <button
           type="button"
           onClick={() => {
@@ -321,7 +345,43 @@ export default function OrganizerContainer({
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
           </svg>
-          <span className="font-mono text-[9px] uppercase tracking-wider">Setup</span>
+          <span className="font-mono text-[9px] uppercase tracking-wider">Studio</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab("teams")
+            window.scrollTo({ top: 0, behavior: "smooth" })
+          }}
+          className={`flex min-h-[48px] flex-col items-center justify-center gap-1 py-1 transition-all active:scale-95 cursor-pointer ${
+            activeTab === "teams" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
+          }`}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          </svg>
+          <span className="font-mono text-[9px] uppercase tracking-wider">Teams</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab("pitch")
+            window.scrollTo({ top: 0, behavior: "smooth" })
+          }}
+          className={`flex min-h-[48px] flex-col items-center justify-center gap-1 py-1 transition-all active:scale-95 cursor-pointer ${
+            activeTab === "pitch" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
+          }`}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="12" cy="12" r="10" />
+            <polygon points="10 8 16 12 10 16 10 8" />
+          </svg>
+          <span className="font-mono text-[9px] uppercase tracking-wider">Fixtures</span>
         </button>
 
         <button
@@ -340,31 +400,7 @@ export default function OrganizerContainer({
           </svg>
           <span className="font-mono text-[9px] uppercase tracking-wider">Review Desk</span>
         </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("pitch")
-            window.scrollTo({ top: 0, behavior: "smooth" })
-          }}
-          className={`flex min-h-[48px] flex-col items-center justify-center gap-1 py-1 transition-all active:scale-95 cursor-pointer ${
-            activeTab === "pitch" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
-          }`}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="12" cy="12" r="10" />
-            <polygon points="10 8 16 12 10 16 10 8" />
-          </svg>
-          <span className="font-mono text-[9px] uppercase tracking-wider">Pitch Live</span>
-        </button>
       </nav>
-
-      {/* Create Tournament Wizard Modal */}
-      <CreateTournamentModal
-        isOpen={createModalOpen}
-        onClose={() => setCreateModalOpen(false)}
-        onCreateTournament={handleCreateTournament}
-      />
     </div>
   )
 }

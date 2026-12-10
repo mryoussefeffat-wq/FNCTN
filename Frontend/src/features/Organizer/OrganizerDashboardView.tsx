@@ -1,11 +1,10 @@
 import { useState } from "react"
-import type { CommitteeTournament } from "../../../types/organizer"
+import type { CommitteeTournament } from "../../types/organizer"
 
 interface OrganizerDashboardViewProps {
   tournaments: CommitteeTournament[]
   pendingIdCount: number
   pendingFeeCount: number
-  onCreateTournamentClick: () => void
   onOpenPitchController: (tournamentId: string) => void
   onOpenReviewDesk: (tournamentId: string) => void
   onOpenSetup: (tournamentId: string) => void
@@ -18,7 +17,6 @@ export default function OrganizerDashboardView({
   tournaments,
   pendingIdCount,
   pendingFeeCount,
-  onCreateTournamentClick,
   onOpenPitchController,
   onOpenReviewDesk,
   onOpenSetup,
@@ -37,27 +35,19 @@ export default function OrganizerDashboardView({
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      {/* ---------------- 1. DASHBOARD HEADER & CREATE CTA ---------------- */}
+      {/* ---------------- 1. DASHBOARD HEADER ---------------- */}
       <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-[#1F1F24] pb-5 gap-4">
         <div>
           <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#A60E13]">
             Tournament Committee Command Center
           </span>
           <h1 className="mt-1 font-sans font-bold text-2xl sm:text-3xl text-white">
-            Organizer Dashboard
+            Organizers Dashboard
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[#8E8E93]">
             Oversee collegiate championship fixtures, verify student-athlete teams, and control pitch-side match days.
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={onCreateTournamentClick}
-          className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer active:scale-95 shadow-md shadow-[#A60E13]/30 shrink-0"
-        >
-          <span>+ Create New Tournament</span>
-        </button>
       </div>
 
       {/* ---------------- 2. COMMITTEE KEY PERFORMANCE CARDS ---------------- */}
@@ -239,14 +229,24 @@ export default function OrganizerDashboardView({
 
                 <div className="rounded-xl border border-[#1F1F24] bg-[#000000] p-3">
                   <span className="font-mono text-[10px] text-[#8E8E93] uppercase block">
-                    Active Fan Services
+                    Fan Services
                   </span>
-                  <div className="mt-1 flex items-center gap-1.5">
-                    {t.fanServices.filter((s) => s.enabled).map((s) => (
-                      <span key={s.id} title={s.label} className="text-sm">
-                        {s.icon}
-                      </span>
-                    ))}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    {t.fanServices.filter((s) => s.enabled !== false).length > 0 ? (
+                      t.fanServices
+                        .filter((s) => s.enabled !== false)
+                        .slice(0, 3)
+                        .map((s) => (
+                          <span
+                            key={s.id}
+                            className="rounded-md border border-[#1F1F24] bg-[#141417] px-2 py-0.5 font-mono text-[10px] text-white/85"
+                          >
+                            {s.label}
+                          </span>
+                        ))
+                    ) : (
+                      <span className="font-mono text-[10px] text-[#71717A]">None listed</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -259,7 +259,7 @@ export default function OrganizerDashboardView({
                     onClick={() => onOpenReviewDesk(t.id)}
                     className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#1F1F24] bg-[#1C1C1E] px-4 py-2 font-mono text-xs font-bold text-white hover:border-[#A60E13] hover:text-[#A60E13] transition cursor-pointer active:scale-95"
                   >
-                    <span>🛡️ ID &amp; Payment Desk</span>
+                    <span>🛡️ Review Desk</span>
                     {t.pendingVerificationsCount > 0 && (
                       <span className="rounded-full bg-[#A60E13] px-1.5 py-0.2 font-mono text-[9px] font-black text-white">
                         {t.pendingVerificationsCount}
@@ -272,7 +272,7 @@ export default function OrganizerDashboardView({
                     onClick={() => onOpenSetup(t.id)}
                     className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#1F1F24] bg-[#1C1C1E] px-4 py-2 font-mono text-xs text-[#8E8E93] hover:text-white transition cursor-pointer active:scale-95"
                   >
-                    <span>⚙️ Setup &amp; Rules</span>
+                    <span>⚙️ Tournaments Studio</span>
                   </button>
 
                   {onDeleteTournament && (
@@ -297,7 +297,7 @@ export default function OrganizerDashboardView({
                   onClick={() => onOpenPitchController(t.id)}
                   className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-5 py-2 font-mono text-xs font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer active:scale-95 shadow-md shadow-[#A60E13]/30"
                 >
-                  <span>⚽ Match Day Controller</span>
+                  <span>⚽ Fixtures Control</span>
                   <span className="text-[10px] opacity-80">(Roll Call &amp; Live Score)</span>
                 </button>
               </div>
