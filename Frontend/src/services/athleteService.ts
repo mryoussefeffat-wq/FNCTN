@@ -9,6 +9,7 @@
 
 import { apiClient } from "./apiClient"
 import { cacheManager } from "./cacheManager"
+import { STANDARD_ATHLETE_AVATAR } from "../utils/constants"
 import type {
   AthleteDashboardResponse,
   UpdateAthleteProfilePayload,
@@ -57,7 +58,7 @@ const MOCK_ATHLETE_PROFILE: AthleteProfile = {
   heightCm: 182,
   weightKg: 76,
   bio: "Focused striker with collegiate championship goals.",
-  photoUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb",
+  photoUrl: STANDARD_ATHLETE_AVATAR,
   studentIdDoc: {
     type: "student_id",
     status: "verified",

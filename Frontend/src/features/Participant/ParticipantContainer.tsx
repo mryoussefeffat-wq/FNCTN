@@ -11,11 +11,9 @@ import {
   EMPTY_ATHLETE_PROFILE,
 } from "./mockData"
 import { STANDARD_ATHLETE_AVATAR, STANDARD_TEAM_LOGO } from "../../utils/constants"
-import { useAthleteDashboard, useAthleteProfile, useTeamsHub } from "../../hooks"
-import { createTeam as serviceCreateTeam } from "../../services/teamService"
+import { useAthleteDashboard, useAthleteProfile } from "../../hooks"
 import PlayerDashboard from "./PlayerDashboard"
 import ProfileSettingsView from "./ProfileSettingsView"
-import TeamHubView from "./TeamHubView"
 
 export type ParticipantTab = "dashboard" | "profile" | "teams" | "settings"
 
@@ -37,7 +35,8 @@ export default function ParticipantContainer({
   const [activeTab, setActiveTab] = useState<ParticipantTab>(() => {
     try {
       const savedTab = localStorage.getItem("fnctn_athlete_active_tab") as ParticipantTab | null
-      if (savedTab && ["dashboard", "profile", "teams", "settings"].includes(savedTab)) {
+      // Team Hub is currently deactivated; only allow dashboard and profile tabs
+      if (savedTab && ["dashboard", "profile"].includes(savedTab)) {
         return savedTab
       }
     } catch {}
@@ -50,7 +49,7 @@ export default function ParticipantContainer({
     } catch {}
   }, [activeTab])
 
-  // Live queries to /api/athlete/dashboard, /api/athlete/profile, and /api/teams
+  // Live queries to /api/athlete/dashboard and /api/athlete/profile (Team Hub deactivated)
   const {
     data: dashboardData,
     loading: isDashboardLoading,
@@ -58,22 +57,10 @@ export default function ParticipantContainer({
 
   const {
     profile: liveProfile,
-    loading: isProfileLoading,
     isInitialLoading: isProfileInitialLoading,
     isSaving,
-    isUploading,
     updateProfile,
-    uploadDocument,
   } = useAthleteProfile()
-
-  const {
-    data: teamsHubData,
-    loading: isTeamsLoading,
-    joinTeam: apiJoinTeam,
-    createTeam: apiCreateTeam,
-    leaveTeam: apiLeaveTeam,
-    applyToTournament: apiApplyToTournament,
-  } = useTeamsHub()
 
   const athlete = liveProfile || EMPTY_ATHLETE_PROFILE
   const matches: UpcomingMatch[] = dashboardData?.upcomingMatches ?? []
@@ -81,11 +68,9 @@ export default function ParticipantContainer({
 
   const [teams, setTeams] = useState<ParticipantTeam[]>([])
 
-  // Synchronize teams state with backend teamsHubData and dashboardData
+  // Synchronize teams state with backend dashboardData activeTeamSummary
   useEffect(() => {
-    if (teamsHubData?.teams && teamsHubData.teams.length > 0) {
-      setTeams(teamsHubData.teams)
-    } else if (dashboardData?.activeTeamSummary) {
+    if (dashboardData?.activeTeamSummary) {
       const summary = dashboardData.activeTeamSummary
       const isCaptain = Boolean(summary.isCaptain || summary.role?.toLowerCase() === "captain")
       setTeams((prev) => {
@@ -115,26 +100,25 @@ export default function ParticipantContainer({
                 jerseyNumber: athlete.jerseyNumber || 0,
                 position: athlete.primaryPosition || "Player",
                 university: athlete.university || "University",
-                avatarUrl: athlete.photoUrl || STANDARD_ATHLETE_AVATAR,
+                avatarUrl: STANDARD_ATHLETE_AVATAR,
                 verificationStatus: athlete.overallVerificationStatus,
               },
             ],
           },
         ]
       })
-    } else if (teamsHubData && (!teamsHubData.teams || teamsHubData.teams.length === 0)) {
+    } else if (dashboardData && !dashboardData.activeTeamSummary) {
       setTeams([])
     }
   }, [
-    teamsHubData,
-    dashboardData?.activeTeamSummary,
+    dashboardData,
     athlete.id,
     athlete.firstName,
     athlete.lastName,
     athlete.university,
     athlete.jerseyNumber,
     athlete.primaryPosition,
-    athlete.photoUrl,
+    athlete.sports,
     athlete.overallVerificationStatus,
   ])
 
@@ -195,74 +179,6 @@ export default function ParticipantContainer({
     return saved
   }
 
-  async function handleUploadDoc(
-    file: File,
-    documentType: "student_id" | "national_id"
-  ) {
-    const apiDocType = documentType === "student_id" ? "student_id" : "national_id_front"
-    return await uploadDocument(file, apiDocType)
-  }
-
-  function handleAddTeam(newTeam: ParticipantTeam) {
-    setTeams((prev) => [newTeam, ...prev.filter((t) => t.id !== newTeam.id)])
-  }
-
-  async function handleLeaveTeam(teamId: string) {
-    try {
-      await apiLeaveTeam(teamId)
-    } catch (e) {
-      console.warn("Failed to leave team on backend:", e)
-    }
-    setTeams((prev) => prev.filter((t) => t.id !== teamId))
-  }
-
-  function handleUpdateTeam(updatedTeam: ParticipantTeam) {
-    setTeams((prev) =>
-      prev.map((t) => (t.id === updatedTeam.id ? updatedTeam : t))
-    )
-  }
-
-  async function handleApplyTournamentPayload(tournamentId: string, teamId: string): Promise<boolean> {
-    try {
-      const res = await apiApplyToTournament(tournamentId, {
-        teamId,
-        captainCertified: true,
-      })
-      if (res) {
-        const tourneyObj = teamsHubData?.openTournaments?.find((t) => t.id === tournamentId)
-        const tourneyTitle = tourneyObj?.title || "Tournament Application"
-        setTeams((prev) =>
-          prev.map((t) => {
-            if (t.id === teamId) {
-              const alreadyHas = t.appliedTournaments.some((a) => a.tournamentId === tournamentId)
-              if (alreadyHas) return t
-              return {
-                ...t,
-                appliedTournaments: [
-                  ...t.appliedTournaments,
-                  {
-                    tournamentId,
-                    tournamentTitle: tourneyTitle,
-                    appliedAt: new Date().toISOString().split("T")[0],
-                    status: "applied",
-                    seedGroup: "Group Stage",
-                  },
-                ],
-              }
-            }
-            return t
-          })
-        )
-        return true
-      }
-      return false
-    } catch (err) {
-      console.error("Error applying to tournament:", err)
-      return false
-    }
-  }
-
-
   return (
     <div className="min-h-screen w-full bg-[#000000] font-sans text-white selection:bg-[#A60E13] selection:text-white pb-24 sm:pb-16">
       {/* ---------------- ATHLETE PORTAL GLOBAL STICKY HEADER ---------------- */}
@@ -301,19 +217,7 @@ export default function ParticipantContainer({
             >
               Player Dashboard
             </button>
-            <button
-              id="athlete-nav-team-hub"
-              type="button"
-              onClick={() => {
-                setActiveTab("teams")
-                window.scrollTo({ top: 0, behavior: "smooth" })
-              }}
-              className={`hover:text-[#A60E13] transition cursor-pointer ${
-                activeTab === "teams" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
-              }`}
-            >
-              Team Hub {teams.length > 0 ? `(${teams.length})` : ""}
-            </button>
+            {/* Team Hub navigation deactivated */}
             <button
               id="athlete-nav-profile"
               type="button"
@@ -325,7 +229,7 @@ export default function ParticipantContainer({
                 activeTab === "profile" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
               }`}
             >
-              <span>Profile &amp; ID Upload</span>
+              <span>Profile &amp; ID</span>
               {athlete.overallVerificationStatus === "verified" ? (
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
               ) : (
@@ -381,45 +285,15 @@ export default function ParticipantContainer({
           <ProfileSettingsView
             athlete={athlete}
             onSaveProfile={handleSaveProfile}
-            onUploadDoc={handleUploadDoc}
             isSaving={isSaving}
-            isUploading={isUploading}
           />
         )}
 
-        {activeTab === "teams" && (
-          <TeamHubView
-            teams={teams}
-            openTournaments={teamsHubData?.openTournaments || []}
-            userUniversity={athlete.university}
-            userName={`${athlete.firstName} ${athlete.lastName}`}
-            userId={athlete.id}
-            athleteVerificationStatus={athlete.overallVerificationStatus}
-            onAddTeam={handleAddTeam}
-            onJoinTeamCode={async (code: string) => {
-              const res = await apiJoinTeam({ code })
-              if (res) {
-                setTeams((prev) => [res, ...prev.filter((t) => t.id !== res.id)])
-              }
-              return res
-            }}
-            onCreateTeamPayload={async (payload) => {
-              const res = await serviceCreateTeam(payload)
-              if (res) {
-                setTeams((prev) => [res, ...prev.filter((t) => t.id !== res.id)])
-              }
-              return res
-            }}
-            onLeaveTeam={handleLeaveTeam}
-            onApplyTournamentPayload={handleApplyTournamentPayload}
-            onUpdateTeam={handleUpdateTeam}
-            onNavigateToProfile={() => setActiveTab("profile")}
-          />
-        )}
+        {/* Team Hub page deactivated */}
       </main>
 
       {/* ---------------- MOBILE FIXED BOTTOM NAVIGATION ---------------- */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[#1F1F24] bg-[#000000]/95 px-1 pb-[max(0.75rem,calc(0.5rem+env(safe-area-inset-bottom,0px)))] pt-2 backdrop-blur-md md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-2 border-t border-[#1F1F24] bg-[#000000]/95 px-1 pb-[max(0.75rem,calc(0.5rem+env(safe-area-inset-bottom,0px)))] pt-2 backdrop-blur-md md:hidden">
         <button
           type="button"
           onClick={() => {
@@ -439,25 +313,6 @@ export default function ParticipantContainer({
         <button
           type="button"
           onClick={() => {
-            setActiveTab("teams")
-            window.scrollTo({ top: 0, behavior: "smooth" })
-          }}
-          className={`flex min-h-[48px] flex-col items-center justify-center gap-1 py-1 transition-all active:scale-95 cursor-pointer ${
-            activeTab === "teams" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
-          }`}
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-          </svg>
-          <span className="font-mono text-[9px] uppercase tracking-wider">Team Hub</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
             setActiveTab("profile")
             window.scrollTo({ top: 0, behavior: "smooth" })
           }}
@@ -472,8 +327,6 @@ export default function ParticipantContainer({
           </svg>
           <span className="font-mono text-[9px] uppercase tracking-wider">Profile &amp; ID</span>
         </button>
-
-
       </nav>
     </div>
   )

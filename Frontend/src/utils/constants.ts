@@ -3,7 +3,7 @@
  */
 import type { TournamentEvent } from "../types/tournament"
 
-export const STANDARD_ATHLETE_AVATAR = "/standard-athlete-avatar.svg"
+export const STANDARD_ATHLETE_AVATAR = "/standard-athlete-avatar.jpg"
 export const STANDARD_TEAM_LOGO = "/standard-team-crest.svg"
 export const STANDARD_UNIVERSITY_LOGO = "/standard-university-crest.svg"
 

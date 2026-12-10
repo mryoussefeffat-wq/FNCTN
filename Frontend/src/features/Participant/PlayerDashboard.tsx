@@ -6,6 +6,7 @@ import type {
   ParticipantAlert,
 } from "../../types/participant"
 import AthletePassModal from "./components/AthletePassModal"
+import { STANDARD_ATHLETE_AVATAR } from "../../utils/constants"
 
 interface PlayerDashboardProps {
   athlete: AthleteProfile
@@ -59,8 +60,6 @@ export default function PlayerDashboard({
       setPassModalOpen(true)
     } else if (target === "profile") {
       onNavigate("profile")
-    } else if (target === "teams") {
-      onNavigate("teams")
     }
   }
 
@@ -72,7 +71,7 @@ export default function PlayerDashboard({
           <div className="flex items-center gap-3.5 sm:gap-4">
             <div className="relative shrink-0">
               <img
-                src={athlete.photoUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb"}
+                src={STANDARD_ATHLETE_AVATAR}
                 alt={`${athlete.firstName} ${athlete.lastName}`}
                 className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl object-cover border-2 border-white/20 shadow-xl"
               />
@@ -118,8 +117,8 @@ export default function PlayerDashboard({
           </div>
 
           {/* Quick CTA */}
-          <div className="flex items-center gap-2 sm:self-center">
-            {team ? (
+          {team && (
+            <div className="flex items-center gap-2 sm:self-center">
               <button
                 type="button"
                 onClick={() => setPassModalOpen(true)}
@@ -140,16 +139,8 @@ export default function PlayerDashboard({
                   <line x1="7" y1="16" x2="10" y2="16" />
                 </svg>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onNavigate("teams")}
-                className="flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
-              >
-                <span>+ Join or Create Team</span>
-              </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -202,7 +193,7 @@ export default function PlayerDashboard({
                 </div>
 
                 <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-                  {alert.actionText && (
+                  {alert.actionText && alert.actionTarget !== "teams" && (
                     <button
                       id={`alert-action-${alert.id}`}
                       type="button"
@@ -353,18 +344,7 @@ export default function PlayerDashboard({
                 : "Your team has no upcoming tournament fixtures scheduled at this time."}
             </p>
           </div>
-          {!team && (
-            <div className="pt-2 flex justify-center">
-              <button
-                type="button"
-                onClick={() => onNavigate("teams")}
-                className="flex items-center gap-1.5 rounded-xl bg-[#A60E13] px-5 py-2 font-mono text-xs font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer active:scale-95 shadow-md shadow-[#A60E13]/30"
-              >
-                <span>Go to Team Hub</span>
-                <span>→</span>
-              </button>
-            </div>
-          )}
+          {/* Go to Team Hub button hidden (Team Hub deactivated) */}
         </section>
       )}
 
@@ -538,14 +518,7 @@ export default function PlayerDashboard({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => onNavigate("teams")}
-            className="mt-5 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#1F1F24] bg-[#000000] py-2.5 font-mono text-xs font-bold uppercase text-white hover:border-[#A60E13] hover:text-[#A60E13] transition cursor-pointer"
-          >
-            <span>Open Team Hub</span>
-            <span>→</span>
-          </button>
+          {/* Open Team Hub button hidden (Team Hub deactivated) */}
         </section>
 
         {/* Public Fan Hub & Rival Matches Quick Link */}
