@@ -2,11 +2,15 @@
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+from fastapi import HTTPException, status as http_status
 from supabase import Client, create_client
 from Organizer.Repositories.Interfaces.organizerRepositoryInterface import (
     OrganizerRepositoryInterface,
 )
+
+STANDARD_ATHLETE_AVATAR = "/standard-athlete-avatar.jpg"
+AUTHORIZED_STAFF_ROLES = {"ORGANIZER", "ADMIN"}
 
 
 def is_valid_uuid(val: Any) -> bool:
@@ -18,377 +22,1675 @@ def is_valid_uuid(val: Any) -> bool:
     except (ValueError, TypeError, AttributeError):
         return False
 
-MOCK_COMMITTEE_TOURNAMENTS: List[Dict[str, Any]] = [
-    {
-        "id": "e4b2d184-7c98-4c01-a1b7-d1a293849102",
-        "title": "Egyptian Collegiate Football Cup 2026",
-        "sport": "Football",
-        "status": "live",
-        "startDate": "2026-10-15T09:00:00Z",
-        "endDate": "2026-10-28T21:00:00Z",
-        "venue": "Cairo University Main Stadium",
-        "enrolledTeamsCount": 16,
-        "maxTeams": 16,
-        "entryFeeEgp": 1500,
-        "collectedFeesEgp": 24000,
-        "totalExpectedFeesEgp": 24000,
-        "pendingVerificationsCount": 2,
-    },
-    {
-        "id": "tourn-giza-spring-2026",
-        "title": "Giza Universities Spring Cup 2026",
-        "sport": "Football",
-        "status": "upcoming",
-        "startDate": "2026-11-01T09:00:00Z",
-        "endDate": "2026-11-15T21:00:00Z",
-        "venue": "Cairo University Stadium Complex",
-        "enrolledTeamsCount": 6,
-        "maxTeams": 16,
-        "entryFeeEgp": 1500,
-        "collectedFeesEgp": 9000,
-        "totalExpectedFeesEgp": 24000,
-        "pendingVerificationsCount": 4,
-    },
-]
 
-MOCK_SETUP_DATA: Dict[str, Any] = {
-    "id": "e4b2d184-7c98-4c01-a1b7-d1a293849102",
-    "title": "Egyptian Collegiate Football Cup 2026",
-    "sport": "Football",
-    "rules": {
-        "matchDurationMinutes": 80,
-        "extraTimeEnabled": True,
-        "penaltyShootoutEnabled": True,
-        "maxSubstitutes": 5,
-        "summary": "Standard ECAL collegiate tournament rules. Yellow and red card accumulations apply.",
-    },
-    "sponsors": [
-        {
-            "id": "sp-redbull",
-            "name": "Red Bull Egypt",
-            "tier": "Title",
-            "logoUrl": "https://cdn.fnctn.eg/sponsors/redbull.png",
-            "tagline": "Gives You Wings",
-        }
-    ],
-    "fanServices": [
-        {"id": "fs-1", "icon": "🍔", "label": "Food Trucks & Refreshments", "enabled": True},
-        {"id": "fs-2", "icon": "🎧", "label": "Live DJ Sets & Stadium Beats", "enabled": True},
-    ],
-}
+def parse_iso_datetime(date_str: Optional[str], time_str: Optional[str] = None) -> Optional[str]:
+    """Convert date ('YYYY-MM-DD' or ISO) + optional time ('HH:MM') into ISO 8601 UTC string."""
+    if not date_str or not str(date_str).strip():
+        return None
+    raw = str(date_str).strip()
+    if time_str and str(time_str).strip():
+        t = str(time_str).strip()
+        if len(t) == 5:
+            t = f"{t}:00"
+        return f"{raw[:10]}T{t}Z"
+    if "T" in raw:
+        return raw
+    try:
+        datetime.strptime(raw[:10], "%Y-%m-%d")
+        return f"{raw[:10]}T00:00:00Z"
+    except ValueError:
+        return None
 
-MOCK_VERIFICATION_DESK: Dict[str, Any] = {
-    "tournamentId": "e4b2d184-7c98-4c01-a1b7-d1a293849102",
-    "tournamentTitle": "Egyptian Collegiate Football Cup 2026",
-    "pendingPayments": [
-        {
-            "id": "pay-101",
-            "tournamentId": "e4b2d184-7c98-4c01-a1b7-d1a293849102",
-            "tournamentTitle": "Egyptian Collegiate Football Cup 2026",
-            "teamId": "tm-cairo-wolves",
-            "teamName": "Cairo Wolves FC",
-            "university": "Cairo University",
-            "amountEgp": 1500,
-            "method": "InstaPay",
-            "referenceCode": "INSTA-9920148",
-            "receiptImageUrl": "https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=400&h=300",
-            "submittedAt": "2026-10-12T16:45:00Z",
-            "status": "pending",
-            "rosterCount": 11,
-            "rosterVerifiedCount": 11,
-        }
-    ],
-    "playerCardReviews": [
-        {
-            "id": "rev-201",
-            "tournamentId": "e4b2d184-7c98-4c01-a1b7-d1a293849102",
-            "tournamentTitle": "Egyptian Collegiate Football Cup 2026",
-            "teamId": "tm-cairo-wolves",
-            "teamName": "Cairo Wolves FC",
-            "university": "Cairo University",
-            "playerName": "Omar Hassan",
-            "jerseyNumber": 9,
-            "position": "Striker (ST)",
-            "avatarUrl": "/standard-athlete-avatar.svg",
-            "studentIdCardUrl": "https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=600&h=900",
-            "nationalIdCardFrontUrl": "https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=600&h=900",
-            "nationalIdCardBackUrl": "https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=600&h=900",
-            "studentAcademicId": "ENG-2024-0891",
-            "nationalIdNumber": "30309150102938",
-            "submittedAt": "2026-10-12T17:00:00Z",
-            "status": "pending",
-        }
-    ],
-}
 
-MOCK_LIVE_MATCH: Dict[str, Any] = {
-    "id": "match-semis-01",
-    "tournamentId": "e4b2d184-7c98-4c01-a1b7-d1a293849102",
-    "tournamentTitle": "Egyptian Collegiate Football Cup 2026",
-    "stage": "Semi-Final",
-    "pitch": "Main Stadium Pitch 1",
-    "scheduledTime": "16:00",
-    "teamA": {
-        "id": "tm-cairo-wolves",
-        "name": "Cairo Wolves",
-        "university": "Cairo University",
-        "logoUrl": "/standard-team-crest.svg",
-        "score": 2,
-        "roster": [
-            {
-                "id": "p1",
-                "name": "Omar Hassan",
-                "jerseyNumber": 9,
-                "position": "ST",
-                "photoUrl": "/standard-athlete-avatar.svg",
-                "isCaptain": True,
-                "verificationStatus": "verified",
-                "rollCallStatus": "present",
-                "checkInTime": "15:15",
-            },
-            {
-                "id": "p2",
-                "name": "Tarek Shehata",
-                "jerseyNumber": 10,
-                "position": "CAM",
-                "photoUrl": "/standard-athlete-avatar.svg",
-                "isCaptain": False,
-                "verificationStatus": "verified",
-                "rollCallStatus": "present",
-                "checkInTime": "15:20",
-            },
-        ],
-    },
-    "teamB": {
-        "id": "tm-auc-titans",
-        "name": "AUC Titans",
-        "university": "American University in Cairo",
-        "logoUrl": "/standard-team-crest.svg",
-        "score": 1,
-        "roster": [
-            {
-                "id": "p3",
-                "name": "Ziad Farouk",
-                "jerseyNumber": 10,
-                "position": "CAM",
-                "photoUrl": "/standard-athlete-avatar.svg",
-                "isCaptain": True,
-                "verificationStatus": "verified",
-                "rollCallStatus": "present",
-                "checkInTime": "15:18",
-            }
-        ],
-    },
-    "clockSeconds": 4440,
-    "clockRunning": True,
-    "period": "2nd Half",
-    "events": [
-        {
-            "id": "evt-1",
-            "minute": 18,
-            "type": "goal",
-            "team": "teamA",
-            "playerName": "Tarek Shehata (#10)",
-            "details": "Left-footed volley from box edge",
-        },
-        {
-            "id": "evt-2",
-            "minute": 52,
-            "type": "goal",
-            "team": "teamB",
-            "playerName": "Ziad Farouk (#10)",
-            "details": "Direct free-kick into top corner",
-        },
-        {
-            "id": "evt-3",
-            "minute": 74,
-            "type": "goal",
-            "team": "teamA",
-            "playerName": "Omar Hassan (#9)",
-            "details": "Header from corner delivery",
-        },
-    ],
-    "isEnded": False,
-}
+def split_iso_date_time(iso_val: Optional[str]) -> Tuple[str, str]:
+    """Split ISO timestamp into ('YYYY-MM-DD', 'HH:MM')."""
+    if not iso_val:
+        return "", ""
+    s = str(iso_val)
+    if "T" in s:
+        date_part, rest = s.split("T", 1)
+        return date_part[:10], rest[:5]
+    return s[:10], ""
+
+
+def round_config_for_bracket(bracket_size: int) -> List[Tuple[int, str, str, int]]:
+    """Return list of (round_number, stage_title, label_prefix, match_count)."""
+    if bracket_size == 4:
+        return [
+            (1, "Semi-Finals", "SF", 2),
+            (2, "Grand Final", "FINAL", 1),
+        ]
+    if bracket_size == 16:
+        return [
+            (1, "Round of 16", "R16", 8),
+            (2, "Quarter-Finals", "QF", 4),
+            (3, "Semi-Finals", "SF", 2),
+            (4, "Grand Final", "FINAL", 1),
+        ]
+    return [
+        (1, "Quarter-Finals", "QF", 4),
+        (2, "Semi-Finals", "SF", 2),
+        (3, "Grand Final", "FINAL", 1),
+    ]
+
+
+def infer_bracket_size(max_teams: int, explicit: Optional[int]) -> int:
+    if explicit in (4, 8, 16):
+        return explicit
+    if max_teams <= 4:
+        return 4
+    if max_teams <= 8:
+        return 8
+    return 16
+
+
+def map_payment_method_from_db(val: Optional[str]) -> str:
+    upper = (val or "INSTAPAY").upper()
+    if upper == "BANK_TRANSFER":
+        return "Bank Transfer"
+    if upper == "CASH":
+        return "Cash Desk"
+    return "InstaPay"
 
 
 class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
     def __init__(self, supabase_url: str, supabase_key: str):
         self.client: Client = create_client(supabase_url, supabase_key)
-        self.live_state = dict(MOCK_LIVE_MATCH)
+        self._legacy_live_state: Dict[str, Any] = {}
 
-    def get_dashboard(self, organizer_id: str) -> Dict[str, Any]:
-        try:
+    # ------------------------------------------
+    # INTERNAL HELPERS
+    # ------------------------------------------
+    def _resolve_university_id(self, university_name_or_id: str) -> Tuple[str, str]:
+        """Resolve university UUID + canonical name by UUID or name (auto-creating if needed)."""
+        if is_valid_uuid(university_name_or_id):
             res = (
-                self.client.table("tournaments")
-                .select("id, title, sport, status, start_date, end_date, venue_details, max_teams, entry_fee_egp")
-                .limit(20)
+                self.client.table("universities")
+                .select("id, name")
+                .eq("id", university_name_or_id)
+                .limit(1)
                 .execute()
             )
+            if res.data:
+                return str(res.data[0]["id"]), res.data[0]["name"]
 
-            tournaments = []
-            for item in res.data or []:
-                status_cat = (item.get("status") or "upcoming").lower()
-                venue_name = "Stadium Complex"
-                if isinstance(item.get("venue_details"), dict):
-                    venue_name = item["venue_details"].get("name", venue_name)
+        res = (
+            self.client.table("universities")
+            .select("id, name")
+            .ilike("name", university_name_or_id.strip())
+            .limit(1)
+            .execute()
+        )
+        if res.data:
+            return str(res.data[0]["id"]), res.data[0]["name"]
 
-                entry_fee = item.get("entry_fee_egp") or 1500
-                max_t = item.get("max_teams") or 16
+        new_id = str(uuid.uuid4())
+        self.client.table("universities").insert({
+            "id": new_id,
+            "name": university_name_or_id.strip(),
+            "is_accredited": True,
+        }).execute()
+        return new_id, university_name_or_id.strip()
 
-                tournaments.append({
-                    "id": str(item["id"]),
-                    "title": item["title"],
-                    "sport": item["sport"],
-                    "status": status_cat if status_cat in ["live", "upcoming", "completed"] else "upcoming",
-                    "startDate": str(item.get("start_date") or "2026-11-01T09:00:00Z"),
-                    "endDate": str(item.get("end_date") or "2026-11-15T21:00:00Z"),
-                    "venue": venue_name,
-                    "enrolledTeamsCount": 8,
-                    "maxTeams": max_t,
-                    "entryFeeEgp": entry_fee,
-                    "collectedFeesEgp": 8 * entry_fee,
-                    "totalExpectedFeesEgp": max_t * entry_fee,
-                    "pendingVerificationsCount": 2,
-                })
+    def _get_university_map(self) -> Dict[str, str]:
+        res = self.client.table("universities").select("id, name").execute()
+        return {str(r["id"]): r["name"] for r in (res.data or [])}
 
-            if not tournaments:
-                tournaments = MOCK_COMMITTEE_TOURNAMENTS
+    def _get_tournament_row(self, tournament_id: str) -> Dict[str, Any]:
+        if not is_valid_uuid(tournament_id):
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail="Tournament not found",
+            )
+        res = (
+            self.client.table("tournaments")
+            .select("*")
+            .eq("id", tournament_id)
+            .is_("deleted_at", "null")
+            .limit(1)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail="Tournament not found",
+            )
+        return res.data[0]
 
-            return {
-                "organizerCommittee": "Cairo Collegiate Athletic Association",
-                "tournaments": tournaments,
-            }
+    def _extract_venue_pitch(self, t_row: Dict[str, Any]) -> Tuple[str, str]:
+        venue = t_row.get("venue_name") or ""
+        pitch = t_row.get("pitch_name") or ""
+        details = t_row.get("venue_details")
+        if isinstance(details, dict):
+            if not venue:
+                venue = details.get("name") or ""
+            if not pitch:
+                pitch = details.get("pitch") or ""
+        return venue, pitch
+
+    def _get_enrolled_team_slots(
+        self, tournament_id: str, uni_map: Optional[Dict[str, str]] = None
+    ) -> List[Dict[str, Any]]:
+        if uni_map is None:
+            uni_map = self._get_university_map()
+
+        tt_res = (
+            self.client.table("tournament_teams")
+            .select("team_id, approval_status, enrolled_at")
+            .eq("tournament_id", tournament_id)
+            .order("enrolled_at")
+            .execute()
+        )
+        team_ids = [str(r["team_id"]) for r in (tt_res.data or [])]
+        if not team_ids:
+            return []
+
+        status_by_team = {
+            str(r["team_id"]): (
+                "verified" if (r.get("approval_status") or "").upper() == "APPROVED" else "pending"
+            )
+            for r in (tt_res.data or [])
+        }
+
+        t_res = (
+            self.client.table("teams")
+            .select("id, name, short_code, color, university_id")
+            .in_("id", team_ids)
+            .is_("deleted_at", "null")
+            .execute()
+        )
+        team_rows = {str(t["id"]): t for t in (t_res.data or [])}
+
+        slots: List[Dict[str, Any]] = []
+        for tid in team_ids:
+            t = team_rows.get(tid)
+            if not t:
+                continue
+            slots.append({
+                "id": tid,
+                "name": t["name"],
+                "university": uni_map.get(str(t.get("university_id") or ""), "University"),
+                "code": (t.get("short_code") or t["name"][:3]).upper(),
+                "color": t.get("color") or "#A60E13",
+                "status": status_by_team.get(tid, "verified"),
+            })
+        return slots
+
+    # ------------------------------------------
+    # STAFF RBAC
+    # ------------------------------------------
+    def is_authorized_staff(self, user_id: str) -> bool:
+        if not is_valid_uuid(user_id):
+            return False
+        try:
+            res = (
+                self.client.table("users")
+                .select("roles")
+                .eq("id", user_id)
+                .is_("deleted_at", "null")
+                .limit(1)
+                .execute()
+            )
+            if not res.data:
+                return False
+            roles = res.data[0].get("roles") or []
+            return any(str(r).upper() in AUTHORIZED_STAFF_ROLES for r in roles)
         except Exception as e:
-            print(f"[WARN] Error in get_dashboard: {e}")
-            return {
-                "organizerCommittee": "Cairo Collegiate Athletic Association",
-                "tournaments": MOCK_COMMITTEE_TOURNAMENTS,
-            }
+            print(f"[WARN] Error verifying staff role for {user_id}: {e}")
+            return False
+
+    # ------------------------------------------
+    # DASHBOARD & TOURNAMENT INFO CRUD
+    # ------------------------------------------
+    def get_dashboard(self, organizer_id: str) -> Dict[str, Any]:
+        t_res = (
+            self.client.table("tournaments")
+            .select("*")
+            .is_("deleted_at", "null")
+            .order("created_at", desc=True)
+            .execute()
+        )
+        t_rows = t_res.data or []
+        t_ids = [str(r["id"]) for r in t_rows]
+
+        # Enrolled teams & distinct universities
+        tt_rows = []
+        if t_ids:
+            tt_res = (
+                self.client.table("tournament_teams")
+                .select("id, tournament_id, team_id, fee_due_egp")
+                .in_("tournament_id", t_ids)
+                .execute()
+            )
+            tt_rows = tt_res.data or []
+
+        enrolled_by_t: Dict[str, List[str]] = {}
+        all_team_ids: List[str] = []
+        tt_to_t: Dict[str, str] = {}
+        for r in tt_rows:
+            tid = str(r["tournament_id"])
+            tm_id = str(r["team_id"])
+            enrolled_by_t.setdefault(tid, []).append(tm_id)
+            all_team_ids.append(tm_id)
+            tt_to_t[str(r["id"])] = tid
+
+        distinct_uni_ids = set()
+        if all_team_ids:
+            tm_res = (
+                self.client.table("teams")
+                .select("id, university_id")
+                .in_("id", list(set(all_team_ids)))
+                .execute()
+            )
+            for tm in (tm_res.data or []):
+                if tm.get("university_id"):
+                    distinct_uni_ids.add(str(tm["university_id"]))
+
+        # Payments telemetry
+        collected_by_t: Dict[str, int] = {}
+        pending_fee_count = 0
+        if tt_to_t:
+            pay_res = (
+                self.client.table("payments")
+                .select("tournament_team_id, amount_egp, status")
+                .in_("tournament_team_id", list(tt_to_t.keys()))
+                .execute()
+            )
+            for p in (pay_res.data or []):
+                st = (p.get("status") or "").upper()
+                tid = tt_to_t.get(str(p["tournament_team_id"]))
+                if st == "PAID" and tid:
+                    collected_by_t[tid] = collected_by_t.get(tid, 0) + (p.get("amount_egp") or 0)
+                elif st == "PENDING":
+                    pending_fee_count += 1
+
+        # Pending athlete ID verifications
+        pending_users_res = (
+            self.client.table("users")
+            .select("id")
+            .eq("verification_status", "PENDING")
+            .is_("deleted_at", "null")
+            .execute()
+        )
+        pending_id_count = len(pending_users_res.data or [])
+
+        # Fan services per tournament
+        fs_by_t: Dict[str, List[Dict[str, Any]]] = {}
+        if t_ids:
+            fs_res = (
+                self.client.table("tournament_fan_services")
+                .select("id, tournament_id, icon, label, enabled, sort_order")
+                .in_("tournament_id", t_ids)
+                .order("sort_order")
+                .execute()
+            )
+            for fs in (fs_res.data or []):
+                if fs.get("enabled", True):
+                    fs_by_t.setdefault(str(fs["tournament_id"]), []).append({
+                        "id": str(fs["id"]),
+                        "icon": fs.get("icon") or "",
+                        "label": fs["label"],
+                        "enabled": True,
+                    })
+
+        tournaments: List[Dict[str, Any]] = []
+        for item in t_rows:
+            tid = str(item["id"])
+            status_cat = (item.get("status") or "upcoming").lower()
+            venue, pitch = self._extract_venue_pitch(item)
+            entry_fee = item.get("entry_fee_egp") or 0
+            max_t = item.get("max_teams") or 8
+            enrolled_cnt = len(enrolled_by_t.get(tid, []))
+
+            tournaments.append({
+                "id": tid,
+                "title": item["title"],
+                "sport": item["sport"],
+                "universityLeague": item.get("league") or "",
+                "status": status_cat if status_cat in ("live", "upcoming", "completed") else "upcoming",
+                "startDate": str(item.get("start_date") or ""),
+                "endDate": str(item.get("end_date") or ""),
+                "venue": venue,
+                "pitchName": pitch,
+                "enrolledTeamsCount": enrolled_cnt,
+                "maxTeams": max_t,
+                "entryFeeEgp": entry_fee,
+                "collectedFeesEgp": collected_by_t.get(tid, 0),
+                "totalExpectedFeesEgp": max_t * entry_fee,
+                "pendingVerificationsCount": pending_id_count,
+                "fanServices": fs_by_t.get(tid, []),
+            })
+
+        return {
+            "organizerCommittee": "FNCTN Committee Pitch Tools",
+            "distinctUniversitiesCount": len(distinct_uni_ids),
+            "pendingIdCount": pending_id_count,
+            "pendingFeeCount": pending_fee_count,
+            "tournaments": tournaments,
+        }
+
+    def list_tournaments(self) -> List[Dict[str, Any]]:
+        t_res = (
+            self.client.table("tournaments")
+            .select("id, title, sport, status, max_teams, bracket_size")
+            .is_("deleted_at", "null")
+            .order("created_at", desc=True)
+            .execute()
+        )
+        t_rows = t_res.data or []
+        t_ids = [str(r["id"]) for r in t_rows]
+
+        counts: Dict[str, int] = {}
+        if t_ids:
+            tt_res = (
+                self.client.table("tournament_teams")
+                .select("tournament_id")
+                .in_("tournament_id", t_ids)
+                .execute()
+            )
+            for r in (tt_res.data or []):
+                tid = str(r["tournament_id"])
+                counts[tid] = counts.get(tid, 0) + 1
+
+        items = []
+        for r in t_rows:
+            tid = str(r["id"])
+            status_val = (r.get("status") or "upcoming").lower()
+            max_t = r.get("max_teams") or 8
+            items.append({
+                "id": tid,
+                "title": r["title"],
+                "sport": r["sport"],
+                "status": status_val if status_val in ("live", "upcoming", "completed") else "upcoming",
+                "enrolledTeamsCount": counts.get(tid, 0),
+                "maxTeams": max_t,
+                "bracketSize": infer_bracket_size(max_t, r.get("bracket_size")),
+            })
+        return items
 
     def create_tournament(self, organizer_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         tourn_id = str(uuid.uuid4())
-        try:
-            record = {
-                "id": tourn_id,
-                "title": payload["title"],
-                "sport": payload["sport"],
-                "status": "UPCOMING",
-                "start_date": payload["startDate"],
-                "end_date": payload["endDate"],
-                "venue_details": {"name": payload["venue"], "pitch": payload.get("pitchName")},
-                "max_teams": payload.get("maxTeams", 16),
-                "entry_fee_egp": payload.get("entryFeeEgp", 0),
-                "category": "MEN",
-                "organizer_id": organizer_id,
-            }
-            self.client.table("tournaments").insert(record).execute()
-        except Exception as e:
-            print(f"[WARN] Error inserting tournament in Supabase: {e}")
+        max_t = payload.get("maxTeams", 8)
+        b_size = infer_bracket_size(max_t, payload.get("bracketSize"))
+        status_upper = (payload.get("status") or "upcoming").upper()
 
-        return {
+        record = {
             "id": tourn_id,
-            "title": payload["title"],
+            "title": payload["title"].strip(),
             "sport": payload["sport"],
-            "status": "upcoming",
-            "startDate": payload["startDate"],
-            "endDate": payload["endDate"],
-            "venue": payload["venue"],
-            "enrolledTeamsCount": 0,
-            "maxTeams": payload.get("maxTeams", 16),
-            "entryFeeEgp": payload.get("entryFeeEgp", 0),
-            "collectedFeesEgp": 0,
-            "totalExpectedFeesEgp": payload.get("maxTeams", 16) * payload.get("entryFeeEgp", 0),
-            "pendingVerificationsCount": 0,
+            "league": payload.get("universityLeague") or "",
+            "status": status_upper if status_upper in ("UPCOMING", "LIVE", "COMPLETED") else "UPCOMING",
+            "start_date": parse_iso_datetime(payload.get("startDate")),
+            "end_date": parse_iso_datetime(payload.get("endDate")),
+            "venue_name": payload.get("venue") or "",
+            "pitch_name": payload.get("pitchName") or "",
+            "venue_details": {
+                "name": payload.get("venue") or "",
+                "pitch": payload.get("pitchName") or "",
+            },
+            "rules_summary": payload.get("rulesSummary") or "",
+            "payment_instructions": payload.get("paymentInstructions") or "",
+            "bracket_size": b_size,
+            "max_teams": max_t,
+            "entry_fee_egp": payload.get("entryFeeEgp", 0),
+            "category": "MEN",
+            "organizer_id": organizer_id if is_valid_uuid(organizer_id) else None,
         }
+        self.client.table("tournaments").insert(record).execute()
+
+        # Insert text fan services
+        fan_services = payload.get("fanServices") or []
+        if fan_services:
+            fs_rows = [
+                {
+                    "tournament_id": tourn_id,
+                    "icon": fs.get("icon") or "",
+                    "label": fs["label"].strip(),
+                    "enabled": True,
+                    "sort_order": idx,
+                }
+                for idx, fs in enumerate(fan_services)
+                if fs.get("label") and fs["label"].strip()
+            ]
+            if fs_rows:
+                self.client.table("tournament_fan_services").insert(fs_rows).execute()
+
+        # Insert sponsors with description
+        sponsors = payload.get("sponsors") or []
+        if sponsors:
+            sp_rows = [
+                {
+                    "tournament_id": tourn_id,
+                    "name": sp["name"].strip(),
+                    "tier": sp.get("tier") or "Official Partner",
+                    "logo_url": sp.get("logoUrl") or "",
+                    "tagline": sp.get("tagline") or sp.get("description") or "",
+                    "description": sp.get("description") or sp.get("tagline") or "",
+                    "sort_order": idx,
+                }
+                for idx, sp in enumerate(sponsors)
+                if sp.get("name") and sp["name"].strip()
+            ]
+            if sp_rows:
+                self.client.table("tournament_sponsors").insert(sp_rows).execute()
+
+        return self.get_tournament_setup(tourn_id)
 
     def get_tournament_setup(self, tournament_id: str) -> Dict[str, Any]:
-        return MOCK_SETUP_DATA
+        row = self._get_tournament_row(tournament_id)
+        venue, pitch = self._extract_venue_pitch(row)
+
+        fs_res = (
+            self.client.table("tournament_fan_services")
+            .select("id, icon, label, enabled, sort_order")
+            .eq("tournament_id", tournament_id)
+            .order("sort_order")
+            .execute()
+        )
+        fan_services = [
+            {
+                "id": str(fs["id"]),
+                "icon": fs.get("icon") or "",
+                "label": fs["label"],
+                "enabled": fs.get("enabled", True),
+            }
+            for fs in (fs_res.data or [])
+        ]
+
+        sp_res = (
+            self.client.table("tournament_sponsors")
+            .select("id, name, tier, logo_url, tagline, description, sort_order")
+            .eq("tournament_id", tournament_id)
+            .order("sort_order")
+            .execute()
+        )
+        sponsors = [
+            {
+                "id": str(sp["id"]),
+                "name": sp["name"],
+                "tier": sp.get("tier") or "Official Partner",
+                "logoUrl": sp.get("logo_url") or "",
+                "tagline": sp.get("description") or sp.get("tagline") or None,
+                "description": sp.get("description") or sp.get("tagline") or None,
+            }
+            for sp in (sp_res.data or [])
+        ]
+
+        tt_res = (
+            self.client.table("tournament_teams")
+            .select("id")
+            .eq("tournament_id", tournament_id)
+            .execute()
+        )
+
+        status_val = (row.get("status") or "upcoming").lower()
+        max_t = row.get("max_teams") or 8
+
+        return {
+            "id": str(row["id"]),
+            "title": row["title"],
+            "sport": row["sport"],
+            "universityLeague": row.get("league") or "",
+            "status": status_val if status_val in ("live", "upcoming", "completed") else "upcoming",
+            "startDate": str(row.get("start_date") or ""),
+            "endDate": str(row.get("end_date") or ""),
+            "venue": venue,
+            "pitchName": pitch,
+            "maxTeams": max_t,
+            "enrolledTeamsCount": len(tt_res.data or []),
+            "entryFeeEgp": row.get("entry_fee_egp") or 0,
+            "paymentInstructions": row.get("payment_instructions") or "",
+            "bracketSize": infer_bracket_size(max_t, row.get("bracket_size")),
+            "rules": {
+                "summary": row.get("rules_summary") or "",
+            },
+            "sponsors": sponsors,
+            "fanServices": fan_services,
+        }
 
     def update_tournament_setup(
         self, tournament_id: str, updates: Dict[str, Any]
     ) -> Dict[str, Any]:
-        data = dict(MOCK_SETUP_DATA)
-        data.update({k: v for k, v in updates.items() if v is not None})
-        return data
+        existing = self._get_tournament_row(tournament_id)
+        db_updates: Dict[str, Any] = {}
 
-    def get_verification_desk(self, tournament_id: str) -> Dict[str, Any]:
-        return MOCK_VERIFICATION_DESK
+        if "title" in updates and updates["title"] is not None:
+            db_updates["title"] = updates["title"].strip()
+        if "sport" in updates and updates["sport"] is not None:
+            db_updates["sport"] = updates["sport"]
+        if "universityLeague" in updates and updates["universityLeague"] is not None:
+            db_updates["league"] = updates["universityLeague"]
+        if "status" in updates and updates["status"] is not None:
+            db_updates["status"] = updates["status"].upper()
+        if "startDate" in updates and updates["startDate"] is not None:
+            db_updates["start_date"] = parse_iso_datetime(updates["startDate"])
+        if "endDate" in updates and updates["endDate"] is not None:
+            db_updates["end_date"] = parse_iso_datetime(updates["endDate"])
+        if "venue" in updates or "pitchName" in updates:
+            cur_v, cur_p = self._extract_venue_pitch(existing)
+            new_v = updates.get("venue", cur_v)
+            new_p = updates.get("pitchName", cur_p)
+            db_updates["venue_name"] = new_v
+            db_updates["pitch_name"] = new_p
+            db_updates["venue_details"] = {"name": new_v, "pitch": new_p}
+        if "maxTeams" in updates and updates["maxTeams"] is not None:
+            db_updates["max_teams"] = updates["maxTeams"]
+        if "entryFeeEgp" in updates and updates["entryFeeEgp"] is not None:
+            db_updates["entry_fee_egp"] = updates["entryFeeEgp"]
+        if "paymentInstructions" in updates and updates["paymentInstructions"] is not None:
+            db_updates["payment_instructions"] = updates["paymentInstructions"]
+
+        if "rulesSummary" in updates and updates["rulesSummary"] is not None:
+            db_updates["rules_summary"] = updates["rulesSummary"]
+        elif isinstance(updates.get("rules"), dict) and "summary" in updates["rules"]:
+            db_updates["rules_summary"] = updates["rules"]["summary"]
+
+        if db_updates:
+            self.client.table("tournaments").update(db_updates).eq("id", tournament_id).execute()
+
+        # Replace fan services if provided
+        if "fanServices" in updates and updates["fanServices"] is not None:
+            self.client.table("tournament_fan_services").delete().eq("tournament_id", tournament_id).execute()
+            fs_rows = [
+                {
+                    "tournament_id": tournament_id,
+                    "icon": fs.get("icon") or "",
+                    "label": fs["label"].strip(),
+                    "enabled": True,
+                    "sort_order": idx,
+                }
+                for idx, fs in enumerate(updates["fanServices"])
+                if fs.get("label") and fs["label"].strip()
+            ]
+            if fs_rows:
+                self.client.table("tournament_fan_services").insert(fs_rows).execute()
+
+        # Replace sponsors if provided
+        if "sponsors" in updates and updates["sponsors"] is not None:
+            self.client.table("tournament_sponsors").delete().eq("tournament_id", tournament_id).execute()
+            sp_rows = [
+                {
+                    "tournament_id": tournament_id,
+                    "name": sp["name"].strip(),
+                    "tier": sp.get("tier") or "Official Partner",
+                    "logo_url": sp.get("logoUrl") or "",
+                    "tagline": sp.get("tagline") or sp.get("description") or "",
+                    "description": sp.get("description") or sp.get("tagline") or "",
+                    "sort_order": idx,
+                }
+                for idx, sp in enumerate(updates["sponsors"])
+                if sp.get("name") and sp["name"].strip()
+            ]
+            if sp_rows:
+                self.client.table("tournament_sponsors").insert(sp_rows).execute()
+
+        return self.get_tournament_setup(tournament_id)
+
+    def delete_tournament(self, tournament_id: str) -> bool:
+        self._get_tournament_row(tournament_id)
+        self.client.table("tournaments").update({
+            "deleted_at": datetime.now(timezone.utc).isoformat()
+        }).eq("id", tournament_id).execute()
+        return True
+
+    # ------------------------------------------
+    # TOURNAMENTS STUDIO: BRACKET SETUP
+    # ------------------------------------------
+    def get_tournament_bracket(self, tournament_id: str) -> Dict[str, Any]:
+        row = self._get_tournament_row(tournament_id)
+        bracket_size = infer_bracket_size(row.get("max_teams") or 8, row.get("bracket_size"))
+        assigned_teams = self._get_enrolled_team_slots(tournament_id)
+
+        m_res = (
+            self.client.table("matches")
+            .select("id, match_number, label, team_a_id, team_b_id")
+            .eq("tournament_id", tournament_id)
+            .eq("round_number", 1)
+            .order("match_number")
+            .execute()
+        )
+        r1_rows = m_res.data or []
+        _, _, prefix, r1_count = round_config_for_bracket(bracket_size)[0]
+
+        by_num = {r.get("match_number"): r for r in r1_rows}
+        bracket_matches = []
+        for idx in range(1, r1_count + 1):
+            m = by_num.get(idx)
+            bracket_matches.append({
+                "id": str(m["id"]) if m else None,
+                "matchNumber": idx,
+                "label": (m.get("label") if m else None) or f"{prefix} {idx}",
+                "teamAId": str(m["team_a_id"]) if (m and m.get("team_a_id")) else None,
+                "teamBId": str(m["team_b_id"]) if (m and m.get("team_b_id")) else None,
+            })
+
+        return {
+            "tournamentId": tournament_id,
+            "bracketSize": bracket_size,
+            "assignedTeams": assigned_teams,
+            "bracketMatches": bracket_matches,
+        }
+
+    def save_tournament_bracket(
+        self, tournament_id: str, bracket_size: int, bracket_matches: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        row = self._get_tournament_row(tournament_id)
+        venue, pitch = self._extract_venue_pitch(row)
+        default_venue = f"{venue} — {pitch}" if (venue and pitch) else venue
+
+        # Update bracket_size on tournament
+        self.client.table("tournaments").update({"bracket_size": bracket_size}).eq(
+            "id", tournament_id
+        ).execute()
+
+        # Fetch existing matches for this tournament
+        existing_res = (
+            self.client.table("matches")
+            .select("id, round_number, match_number")
+            .eq("tournament_id", tournament_id)
+            .execute()
+        )
+        existing_by_pos: Dict[Tuple[int, int], str] = {
+            (r["round_number"], r["match_number"]): str(r["id"])
+            for r in (existing_res.data or [])
+            if r.get("round_number") and r.get("match_number")
+        }
+
+        rounds_cfg = round_config_for_bracket(bracket_size)
+
+        # Build from final round backwards so next_match_id exists before inserting children
+        node_ids: Dict[Tuple[int, int], str] = {}
+        for r_num, _, _, m_count in rounds_cfg:
+            for m_num in range(1, m_count + 1):
+                node_ids[(r_num, m_num)] = existing_by_pos.get((r_num, m_num)) or str(uuid.uuid4())
+
+        # Remove matches outside the new bracket structure (e.g. shrinking 16 -> 8)
+        valid_ids = set(node_ids.values())
+        stale_ids = [mid for mid in existing_by_pos.values() if mid not in valid_ids]
+        if stale_ids:
+            self.client.table("matches").delete().in_("id", stale_ids).execute()
+
+        r1_input_by_num = {m["matchNumber"]: m for m in bracket_matches}
+
+        # Upsert from final round down to round 1 so FK next_match_id is always valid
+        for r_num, stage_title, prefix, m_count in reversed(rounds_cfg):
+            is_final = prefix == "FINAL"
+            for m_num in range(1, m_count + 1):
+                mid = node_ids[(r_num, m_num)]
+                label = "FINAL" if is_final else f"{prefix} {m_num}"
+
+                next_match_id = None
+                next_match_slot = None
+                if not is_final:
+                    parent_m_num = (m_num + 1) // 2
+                    next_match_id = node_ids.get((r_num + 1, parent_m_num))
+                    next_match_slot = "TEAM_A" if (m_num % 2 == 1) else "TEAM_B"
+
+                if r_num == 1:
+                    inp = r1_input_by_num.get(m_num, {})
+                    team_a_id = inp.get("teamAId") if is_valid_uuid(inp.get("teamAId")) else None
+                    team_b_id = inp.get("teamBId") if is_valid_uuid(inp.get("teamBId")) else None
+                    placeholder_a = "TBD (Seed A)"
+                    placeholder_b = "TBD (Seed B)"
+                else:
+                    prev_prefix = rounds_cfg[r_num - 2][2]
+                    placeholder_a = f"Winner {prev_prefix} {m_num * 2 - 1}"
+                    placeholder_b = f"Winner {prev_prefix} {m_num * 2}"
+                    team_a_id = None
+                    team_b_id = None
+
+                if (r_num, m_num) in existing_by_pos:
+                    upd: Dict[str, Any] = {
+                        "stage": stage_title,
+                        "label": label,
+                        "next_match_id": next_match_id,
+                        "next_match_slot": next_match_slot,
+                        "placeholder_team_a": placeholder_a,
+                        "placeholder_team_b": placeholder_b,
+                    }
+                    if r_num == 1:
+                        upd["team_a_id"] = team_a_id
+                        upd["team_b_id"] = team_b_id
+                    self.client.table("matches").update(upd).eq("id", mid).execute()
+                else:
+                    self.client.table("matches").insert({
+                        "id": mid,
+                        "tournament_id": tournament_id,
+                        "stage": stage_title,
+                        "label": label,
+                        "round_number": r_num,
+                        "match_number": m_num,
+                        "status": "SCHEDULED",
+                        "team_a_id": team_a_id,
+                        "team_b_id": team_b_id,
+                        "placeholder_team_a": placeholder_a,
+                        "placeholder_team_b": placeholder_b,
+                        "next_match_id": next_match_id,
+                        "next_match_slot": next_match_slot,
+                        "venue_text": default_venue,
+                    }).execute()
+
+        return self.get_tournament_bracket(tournament_id)
+
+    # ------------------------------------------
+    # TOURNAMENTS STUDIO: TOURNAMENT ORGANIZATION (SCHEDULE)
+    # ------------------------------------------
+    def get_tournament_schedule(self, tournament_id: str) -> Dict[str, Any]:
+        row = self._get_tournament_row(tournament_id)
+        venue, pitch = self._extract_venue_pitch(row)
+        default_venue = f"{venue} — {pitch}" if (venue and pitch) else venue
+
+        m_res = (
+            self.client.table("matches")
+            .select(
+                "id, stage, label, round_number, match_number, team_a_id, team_b_id, "
+                "placeholder_team_a, placeholder_team_b, scheduled_time, scheduled_end_time, venue_text"
+            )
+            .eq("tournament_id", tournament_id)
+            .order("round_number")
+            .order("match_number")
+            .execute()
+        )
+        m_rows = m_res.data or []
+
+        # Auto-initialize empty bracket matches if none exist yet
+        if not m_rows:
+            b_size = infer_bracket_size(row.get("max_teams") or 8, row.get("bracket_size"))
+            self.save_tournament_bracket(tournament_id, b_size, [])
+            return self.get_tournament_schedule(tournament_id)
+
+        team_ids = list({
+            str(tid)
+            for m in m_rows
+            for tid in (m.get("team_a_id"), m.get("team_b_id"))
+            if tid
+        })
+        team_names: Dict[str, str] = {}
+        if team_ids:
+            t_res = self.client.table("teams").select("id, name").in_("id", team_ids).execute()
+            team_names = {str(t["id"]): t["name"] for t in (t_res.data or [])}
+
+        items = []
+        for m in m_rows:
+            date_part, start_part = split_iso_date_time(m.get("scheduled_time"))
+            _, end_part = split_iso_date_time(m.get("scheduled_end_time"))
+            items.append({
+                "matchId": str(m["id"]),
+                "stage": m["stage"],
+                "label": m.get("label") or f"M{m.get('match_number')}",
+                "teamAName": team_names.get(str(m.get("team_a_id"))) or m.get("placeholder_team_a") or "TBD",
+                "teamBName": team_names.get(str(m.get("team_b_id"))) or m.get("placeholder_team_b") or "TBD",
+                "date": date_part,
+                "startTime": start_part,
+                "endTime": end_part,
+                "venue": m.get("venue_text") or default_venue,
+            })
+
+        return {
+            "tournamentId": tournament_id,
+            "defaultVenue": default_venue,
+            "matches": items,
+        }
+
+    def save_tournament_schedule(
+        self, tournament_id: str, schedules: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        self._get_tournament_row(tournament_id)
+        for s in schedules:
+            mid = s.get("matchId")
+            if not is_valid_uuid(mid):
+                continue
+            start_iso = parse_iso_datetime(s.get("date"), s.get("startTime"))
+            end_iso = parse_iso_datetime(s.get("date"), s.get("endTime"))
+            if start_iso and end_iso and end_iso <= start_iso:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail=f"Finish time must be after start time for match {mid}",
+                )
+            self.client.table("matches").update({
+                "scheduled_time": start_iso,
+                "scheduled_end_time": end_iso,
+                "venue_text": (s.get("venue") or "").strip(),
+            }).eq("id", mid).eq("tournament_id", tournament_id).execute()
+
+        return self.get_tournament_schedule(tournament_id)
+
+    # ------------------------------------------
+    # MANAGE TEAMS & SAME-UNIVERSITY ROSTERS
+    # ------------------------------------------
+    def list_organizer_teams(
+        self,
+        university: Optional[str] = None,
+        search: Optional[str] = None,
+        sport: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        uni_map = self._get_university_map()
+        query = (
+            self.client.table("teams")
+            .select("id, name, short_code, sport, color, university_id, created_at")
+            .is_("deleted_at", "null")
+            .order("created_at", desc=True)
+        )
+        if sport:
+            query = query.ilike("sport", sport.strip())
+
+        if university and university.upper() != "ALL":
+            if is_valid_uuid(university):
+                query = query.eq("university_id", university)
+            else:
+                matched_ids = [uid for uid, uname in uni_map.items() if uname.lower() == university.strip().lower()]
+                if not matched_ids:
+                    return []
+                query = query.in_("university_id", matched_ids)
+
+        res = query.execute()
+        team_rows = res.data or []
+        if search and search.strip():
+            q = search.strip().lower()
+            team_rows = [
+                t for t in team_rows
+                if q in t["name"].lower()
+                or q in (t.get("short_code") or "").lower()
+                or q in uni_map.get(str(t.get("university_id") or ""), "").lower()
+            ]
+
+        team_ids = [str(t["id"]) for t in team_rows]
+        members_by_team: Dict[str, List[str]] = {}
+        captain_by_team: Dict[str, str] = {}
+        if team_ids:
+            m_res = (
+                self.client.table("team_members")
+                .select("team_id, user_id, role")
+                .in_("team_id", team_ids)
+                .eq("status", "ACTIVE")
+                .execute()
+            )
+            for m in (m_res.data or []):
+                tid = str(m["team_id"])
+                uid = str(m["user_id"])
+                members_by_team.setdefault(tid, []).append(uid)
+                if (m.get("role") or "").upper() == "CAPTAIN":
+                    captain_by_team[tid] = uid
+
+        return [
+            {
+                "id": str(t["id"]),
+                "name": t["name"],
+                "code": (t.get("short_code") or t["name"][:3]).upper(),
+                "university": uni_map.get(str(t.get("university_id") or ""), "University"),
+                "sport": t["sport"],
+                "color": t.get("color") or "#A60E13",
+                "createdAt": str(t.get("created_at") or "")[:10],
+                "captainPlayerId": captain_by_team.get(str(t["id"])),
+                "playerIds": members_by_team.get(str(t["id"]), []),
+                "playerCount": len(members_by_team.get(str(t["id"]), [])),
+            }
+            for t in team_rows
+        ]
+
+    def create_organizer_team(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        uni_id, uni_name = self._resolve_university_id(payload["university"])
+        team_id = str(uuid.uuid4())
+        name = payload["name"].strip()
+        code = (payload.get("code") or name[:3]).strip().upper()[:10]
+        color = payload.get("color") or "#A60E13"
+
+        self.client.table("teams").insert({
+            "id": team_id,
+            "name": name,
+            "short_code": code,
+            "sport": payload["sport"],
+            "color": color,
+            "university_id": uni_id,
+            "category": "MEN",
+        }).execute()
+
+        return {
+            "id": team_id,
+            "name": name,
+            "code": code,
+            "university": uni_name,
+            "sport": payload["sport"],
+            "color": color,
+            "createdAt": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "captainPlayerId": None,
+            "playerIds": [],
+            "playerCount": 0,
+        }
+
+    def delete_organizer_team(self, team_id: str) -> bool:
+        if not is_valid_uuid(team_id):
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Team not found")
+        self.client.table("teams").update({
+            "deleted_at": datetime.now(timezone.utc).isoformat()
+        }).eq("id", team_id).execute()
+        return True
+
+    def get_team_roster(self, team_id: str) -> Dict[str, Any]:
+        if not is_valid_uuid(team_id):
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Team not found")
+
+        t_res = (
+            self.client.table("teams")
+            .select("id, name, university_id")
+            .eq("id", team_id)
+            .is_("deleted_at", "null")
+            .limit(1)
+            .execute()
+        )
+        if not t_res.data:
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Team not found")
+
+        team = t_res.data[0]
+        uni_map = self._get_university_map()
+        uni_name = uni_map.get(str(team.get("university_id") or ""), "University")
+
+        m_res = (
+            self.client.table("team_members")
+            .select("user_id, role, jersey_number, position")
+            .eq("team_id", team_id)
+            .eq("status", "ACTIVE")
+            .execute()
+        )
+        members = m_res.data or []
+        user_ids = [str(m["user_id"]) for m in members]
+        captain_id = next(
+            (str(m["user_id"]) for m in members if (m.get("role") or "").upper() == "CAPTAIN"),
+            None,
+        )
+
+        players: List[Dict[str, Any]] = []
+        if user_ids:
+            u_res = (
+                self.client.table("users")
+                .select("id, full_name, first_name, last_name, faculty, student_academic_id, verification_status")
+                .in_("id", user_ids)
+                .is_("deleted_at", "null")
+                .execute()
+            )
+            p_res = (
+                self.client.table("athlete_profiles")
+                .select("user_id, default_jersey_number, primary_position, sports")
+                .in_("user_id", user_ids)
+                .execute()
+            )
+            users_by_id = {str(u["id"]): u for u in (u_res.data or [])}
+            profiles_by_id = {str(p["user_id"]): p for p in (p_res.data or [])}
+
+            for m in members:
+                uid = str(m["user_id"])
+                u = users_by_id.get(uid)
+                if not u:
+                    continue
+                prof = profiles_by_id.get(uid, {})
+                sports = prof.get("sports") or []
+                v_status = (u.get("verification_status") or "PENDING").upper()
+                players.append({
+                    "id": uid,
+                    "name": u.get("full_name") or f"{u.get('first_name', '')} {u.get('last_name', '')}".strip(),
+                    "university": uni_name,
+                    "faculty": u.get("faculty") or "",
+                    "sport": sports[0] if sports else "Football",
+                    "position": m.get("position") or prof.get("primary_position") or "Player",
+                    "jerseyNumber": m.get("jersey_number") or prof.get("default_jersey_number") or 0,
+                    "studentAcademicId": u.get("student_academic_id") or "",
+                    "avatarUrl": STANDARD_ATHLETE_AVATAR,
+                    "verificationStatus": "verified" if v_status == "VERIFIED" else "pending",
+                    "otherTeamNames": [],
+                })
+
+        return {
+            "teamId": team_id,
+            "teamName": team["name"],
+            "university": uni_name,
+            "captainPlayerId": captain_id,
+            "players": players,
+        }
+
+    def list_university_players(
+        self,
+        university: str,
+        search: Optional[str] = None,
+        page: int = 1,
+        limit: int = 30,
+    ) -> Dict[str, Any]:
+        uni_id, uni_name = self._resolve_university_id(university)
+
+        u_res = (
+            self.client.table("users")
+            .select("id, full_name, first_name, last_name, faculty, student_academic_id, verification_status, roles")
+            .eq("university_id", uni_id)
+            .is_("deleted_at", "null")
+            .execute()
+        )
+        rows = u_res.data or []
+
+        # Keep athlete accounts (or accounts without organizer-only roles)
+        athlete_rows = [
+            u for u in rows
+            if "ATHLETE" in [str(r).upper() for r in (u.get("roles") or [])] or not u.get("roles")
+        ]
+
+        user_ids = [str(u["id"]) for u in athlete_rows]
+        profiles_by_id: Dict[str, Dict[str, Any]] = {}
+        teams_by_user: Dict[str, List[str]] = {}
+
+        if user_ids:
+            p_res = (
+                self.client.table("athlete_profiles")
+                .select("user_id, default_jersey_number, primary_position, sports")
+                .in_("user_id", user_ids)
+                .execute()
+            )
+            profiles_by_id = {str(p["user_id"]): p for p in (p_res.data or [])}
+
+            tm_res = (
+                self.client.table("team_members")
+                .select("user_id, team_id")
+                .in_("user_id", user_ids)
+                .eq("status", "ACTIVE")
+                .execute()
+            )
+            active_team_ids = list({str(m["team_id"]) for m in (tm_res.data or [])})
+            team_name_map: Dict[str, str] = {}
+            if active_team_ids:
+                t_res = (
+                    self.client.table("teams")
+                    .select("id, name")
+                    .in_("id", active_team_ids)
+                    .is_("deleted_at", "null")
+                    .execute()
+                )
+                team_name_map = {str(t["id"]): t["name"] for t in (t_res.data or [])}
+
+            for m in (tm_res.data or []):
+                tname = team_name_map.get(str(m["team_id"]))
+                if tname:
+                    teams_by_user.setdefault(str(m["user_id"]), []).append(tname)
+
+        candidates: List[Dict[str, Any]] = []
+        q = (search or "").strip().lower()
+        for u in athlete_rows:
+            uid = str(u["id"])
+            prof = profiles_by_id.get(uid, {})
+            full_name = u.get("full_name") or f"{u.get('first_name', '')} {u.get('last_name', '')}".strip()
+            faculty = u.get("faculty") or ""
+            position = prof.get("primary_position") or "Player"
+            academic_id = u.get("student_academic_id") or ""
+
+            if q and not (
+                q in full_name.lower()
+                or q in faculty.lower()
+                or q in position.lower()
+                or q in academic_id.lower()
+            ):
+                continue
+
+            sports = prof.get("sports") or []
+            v_status = (u.get("verification_status") or "PENDING").upper()
+            candidates.append({
+                "id": uid,
+                "name": full_name,
+                "university": uni_name,
+                "faculty": faculty,
+                "sport": sports[0] if sports else "Football",
+                "position": position,
+                "jerseyNumber": prof.get("default_jersey_number") or 0,
+                "studentAcademicId": academic_id,
+                "avatarUrl": STANDARD_ATHLETE_AVATAR,
+                "verificationStatus": "verified" if v_status == "VERIFIED" else "pending",
+                "otherTeamNames": teams_by_user.get(uid, []),
+            })
+
+        total = len(candidates)
+        start = max(0, (page - 1) * limit)
+        paged = candidates[start : start + limit]
+
+        return {
+            "university": uni_name,
+            "total": total,
+            "page": page,
+            "limit": limit,
+            "players": paged,
+        }
+
+    def add_team_players(self, team_id: str, player_ids: List[str]) -> Dict[str, Any]:
+        if not is_valid_uuid(team_id):
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Team not found")
+
+        t_res = (
+            self.client.table("teams")
+            .select("id, university_id")
+            .eq("id", team_id)
+            .is_("deleted_at", "null")
+            .limit(1)
+            .execute()
+        )
+        if not t_res.data:
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Team not found")
+
+        team_uni_id = str(t_res.data[0]["university_id"])
+        valid_uuids = [pid for pid in player_ids if is_valid_uuid(pid)]
+        if not valid_uuids:
+            raise HTTPException(status_code=http_status.HTTP_400_BAD_REQUEST, detail="No valid player IDs provided")
+
+        # Validate strict same-university membership before insert
+        u_res = (
+            self.client.table("users")
+            .select("id, university_id")
+            .in_("id", valid_uuids)
+            .is_("deleted_at", "null")
+            .execute()
+        )
+        users_by_id = {str(u["id"]): str(u.get("university_id") or "") for u in (u_res.data or [])}
+        for pid in valid_uuids:
+            if users_by_id.get(pid) != team_uni_id:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail=f"Player {pid} does not belong to the same university as this team.",
+                )
+
+        existing_res = (
+            self.client.table("team_members")
+            .select("user_id, role")
+            .eq("team_id", team_id)
+            .eq("status", "ACTIVE")
+            .execute()
+        )
+        existing_ids = {str(m["user_id"]) for m in (existing_res.data or [])}
+        has_captain = any((m.get("role") or "").upper() == "CAPTAIN" for m in (existing_res.data or []))
+
+        to_insert = []
+        for pid in valid_uuids:
+            if pid in existing_ids:
+                continue
+            role = "CAPTAIN" if not has_captain else "PLAYER"
+            has_captain = True
+            to_insert.append({
+                "team_id": team_id,
+                "user_id": pid,
+                "role": role,
+                "status": "ACTIVE",
+            })
+
+        if to_insert:
+            self.client.table("team_members").insert(to_insert).execute()
+
+        return self.get_team_roster(team_id)
+
+    def remove_team_player(self, team_id: str, player_id: str) -> bool:
+        if not (is_valid_uuid(team_id) and is_valid_uuid(player_id)):
+            raise HTTPException(status_code=http_status.HTTP_400_BAD_REQUEST, detail="Invalid ID")
+
+        self.client.table("team_members").update({
+            "status": "FORMER",
+            "left_at": datetime.now(timezone.utc).isoformat(),
+        }).eq("team_id", team_id).eq("user_id", player_id).eq("status", "ACTIVE").execute()
+        return True
+
+    def set_team_captain(self, team_id: str, player_id: str) -> bool:
+        if not (is_valid_uuid(team_id) and is_valid_uuid(player_id)):
+            raise HTTPException(status_code=http_status.HTTP_400_BAD_REQUEST, detail="Invalid ID")
+
+        # Demote current active captain first (respects uq_one_active_captain)
+        self.client.table("team_members").update({"role": "PLAYER"}).eq("team_id", team_id).eq(
+            "role", "CAPTAIN"
+        ).eq("status", "ACTIVE").execute()
+
+        # Promote target active member
+        res = (
+            self.client.table("team_members")
+            .update({"role": "CAPTAIN"})
+            .eq("team_id", team_id)
+            .eq("user_id", player_id)
+            .eq("status", "ACTIVE")
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail="Player is not an active member of this team",
+            )
+        return True
+
+    # ------------------------------------------
+    # TOURNAMENT ENROLLMENTS
+    # ------------------------------------------
+    def get_tournament_enrollments(self, tournament_id: str) -> Dict[str, Any]:
+        row = self._get_tournament_row(tournament_id)
+        enrolled = self._get_enrolled_team_slots(tournament_id)
+        return {
+            "tournamentId": tournament_id,
+            "tournamentTitle": row["title"],
+            "sport": row["sport"],
+            "maxTeams": row.get("max_teams") or 8,
+            "enrolledTeams": enrolled,
+        }
+
+    def enroll_team_in_tournament(self, tournament_id: str, team_id: str) -> Dict[str, Any]:
+        row = self._get_tournament_row(tournament_id)
+        if not is_valid_uuid(team_id):
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Team not found")
+
+        existing = (
+            self.client.table("tournament_teams")
+            .select("id")
+            .eq("tournament_id", tournament_id)
+            .eq("team_id", team_id)
+            .execute()
+        )
+        if existing.data:
+            raise HTTPException(
+                status_code=http_status.HTTP_409_CONFLICT,
+                detail="Team is already enrolled in this tournament",
+            )
+
+        current_all = (
+            self.client.table("tournament_teams")
+            .select("id")
+            .eq("tournament_id", tournament_id)
+            .execute()
+        )
+        max_teams = row.get("max_teams") or 8
+        if len(current_all.data or []) >= max_teams:
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail=f"Tournament has reached max capacity ({max_teams} teams)",
+            )
+
+        self.client.table("tournament_teams").insert({
+            "tournament_id": tournament_id,
+            "team_id": team_id,
+            "approval_status": "APPROVED",
+            "fee_due_egp": row.get("entry_fee_egp") or 0,
+        }).execute()
+
+        return self.get_tournament_enrollments(tournament_id)
+
+    def unenroll_team_from_tournament(self, tournament_id: str, team_id: str) -> bool:
+        self._get_tournament_row(tournament_id)
+        if not is_valid_uuid(team_id):
+            return False
+
+        self.client.table("tournament_teams").delete().eq("tournament_id", tournament_id).eq(
+            "team_id", team_id
+        ).execute()
+
+        # Clear any unplayed bracket slots referencing this team
+        self.client.table("matches").update({"team_a_id": None}).eq(
+            "tournament_id", tournament_id
+        ).eq("team_a_id", team_id).eq("status", "SCHEDULED").execute()
+        self.client.table("matches").update({"team_b_id": None}).eq(
+            "tournament_id", tournament_id
+        ).eq("team_b_id", team_id).eq("status", "SCHEDULED").execute()
+        return True
+
+    # ------------------------------------------
+    # FIXTURES CONTROL (BRACKET RESULTS & WINNER PROGRESSION)
+    # ------------------------------------------
+    def get_tournament_fixtures(self, tournament_id: str) -> Dict[str, Any]:
+        row = self._get_tournament_row(tournament_id)
+        b_size = infer_bracket_size(row.get("max_teams") or 8, row.get("bracket_size"))
+
+        m_res = (
+            self.client.table("matches")
+            .select("*")
+            .eq("tournament_id", tournament_id)
+            .order("round_number")
+            .order("match_number")
+            .execute()
+        )
+        m_rows = m_res.data or []
+        if not m_rows:
+            self.save_tournament_bracket(tournament_id, b_size, [])
+            return self.get_tournament_fixtures(tournament_id)
+
+        uni_map = self._get_university_map()
+        team_ids = list({
+            str(tid)
+            for m in m_rows
+            for tid in (m.get("team_a_id"), m.get("team_b_id"), m.get("winner_team_id"))
+            if tid
+        })
+        team_slots: Dict[str, Dict[str, Any]] = {}
+        if team_ids:
+            t_res = (
+                self.client.table("teams")
+                .select("id, name, short_code, color, university_id")
+                .in_("id", team_ids)
+                .execute()
+            )
+            for t in (t_res.data or []):
+                tid = str(t["id"])
+                team_slots[tid] = {
+                    "id": tid,
+                    "name": t["name"],
+                    "university": uni_map.get(str(t.get("university_id") or ""), "University"),
+                    "code": (t.get("short_code") or t["name"][:3]).upper(),
+                    "color": t.get("color") or "#A60E13",
+                    "status": "verified",
+                }
+
+        rounds_map: Dict[int, Dict[str, Any]] = {}
+        champion = None
+
+        for m in m_rows:
+            r_num = m.get("round_number") or 1
+            if r_num not in rounds_map:
+                rounds_map[r_num] = {
+                    "roundNumber": r_num,
+                    "title": m["stage"],
+                    "matches": [],
+                }
+
+            team_a_id = str(m["team_a_id"]) if m.get("team_a_id") else None
+            team_b_id = str(m["team_b_id"]) if m.get("team_b_id") else None
+            winner_id = str(m["winner_team_id"]) if m.get("winner_team_id") else None
+            winner_slot = None
+            if winner_id and winner_id == team_a_id:
+                winner_slot = "teamA"
+            elif winner_id and winner_id == team_b_id:
+                winner_slot = "teamB"
+
+            raw_status = (m.get("status") or "SCHEDULED").lower()
+            norm_status = raw_status if raw_status in ("scheduled", "completed", "postponed", "cancelled") else "scheduled"
+
+            date_part, start_part = split_iso_date_time(m.get("scheduled_time"))
+            _, end_part = split_iso_date_time(m.get("scheduled_end_time"))
+
+            rounds_map[r_num]["matches"].append({
+                "matchId": str(m["id"]),
+                "roundNumber": r_num,
+                "matchNumber": m.get("match_number") or 1,
+                "stage": m["stage"],
+                "label": m.get("label") or f"M{m.get('match_number') or 1}",
+                "teamA": team_slots.get(team_a_id) if team_a_id else None,
+                "teamB": team_slots.get(team_b_id) if team_b_id else None,
+                "placeholderA": m.get("placeholder_team_a") or "TBD",
+                "placeholderB": m.get("placeholder_team_b") or "TBD",
+                "scoreA": m.get("score_team_a") or 0,
+                "scoreB": m.get("score_team_b") or 0,
+                "winnerSlot": winner_slot,
+                "winnerTeamId": winner_id,
+                "status": norm_status,
+                "note": m.get("status_note"),
+                "date": date_part,
+                "startTime": start_part,
+                "endTime": end_part,
+                "venue": m.get("venue_text") or "",
+            })
+
+            if (m.get("label") == "FINAL" or m.get("next_match_id") is None) and norm_status == "completed" and winner_id:
+                champion = team_slots.get(winner_id)
+
+        sorted_rounds = [rounds_map[k] for k in sorted(rounds_map.keys())]
+        return {
+            "tournamentId": tournament_id,
+            "tournamentTitle": row["title"],
+            "sport": row["sport"],
+            "bracketSize": b_size,
+            "champion": champion,
+            "rounds": sorted_rounds,
+        }
+
+    def _clear_downstream_slot(self, next_match_id: Optional[str], next_match_slot: Optional[str]) -> None:
+        """Recursively clear downstream parent match slots when a prior match winner is cleared."""
+        if not next_match_id or not next_match_slot:
+            return
+        res = (
+            self.client.table("matches")
+            .select("id, team_a_id, team_b_id, winner_team_id, next_match_id, next_match_slot")
+            .eq("id", next_match_id)
+            .limit(1)
+            .execute()
+        )
+        if not res.data:
+            return
+        parent = res.data[0]
+        slot_col = "team_a_id" if next_match_slot == "TEAM_A" else "team_b_id"
+        removed_team_id = parent.get(slot_col)
+
+        upd: Dict[str, Any] = {slot_col: None}
+        if removed_team_id and parent.get("winner_team_id") == removed_team_id:
+            upd["winner_team_id"] = None
+            upd["status"] = "SCHEDULED"
+            self._clear_downstream_slot(parent.get("next_match_id"), parent.get("next_match_slot"))
+
+        self.client.table("matches").update(upd).eq("id", next_match_id).execute()
+
+    def update_fixture_match(
+        self, match_id: str, payload: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        if not is_valid_uuid(match_id):
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Match not found")
+
+        m_res = (
+            self.client.table("matches")
+            .select("*")
+            .eq("id", match_id)
+            .limit(1)
+            .execute()
+        )
+        if not m_res.data:
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Match not found")
+
+        match = m_res.data[0]
+        tournament_id = str(match["tournament_id"])
+        status_upper = (payload.get("status") or "scheduled").upper()
+        winner_slot = payload.get("winnerSlot")
+
+        winner_team_id = None
+        if status_upper == "COMPLETED" and winner_slot:
+            winner_team_id = match.get("team_a_id") if winner_slot == "teamA" else match.get("team_b_id")
+            if not winner_team_id:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Cannot declare winner for an empty team slot",
+                )
+
+        self.client.table("matches").update({
+            "score_team_a": max(0, int(payload.get("scoreA", 0))),
+            "score_team_b": max(0, int(payload.get("scoreB", 0))),
+            "status": status_upper,
+            "winner_team_id": winner_team_id,
+            "status_note": payload.get("note"),
+        }).eq("id", match_id).execute()
+
+        # Advance winner to next round or clear downstream slot
+        next_match_id = match.get("next_match_id")
+        next_match_slot = match.get("next_match_slot")
+        if next_match_id and next_match_slot:
+            if status_upper == "COMPLETED" and winner_team_id:
+                slot_col = "team_a_id" if next_match_slot == "TEAM_A" else "team_b_id"
+                self.client.table("matches").update({slot_col: winner_team_id}).eq(
+                    "id", next_match_id
+                ).execute()
+            else:
+                self._clear_downstream_slot(str(next_match_id), str(next_match_slot))
+
+        return self.get_tournament_fixtures(tournament_id)
+
+    # ------------------------------------------
+    # REVIEW DESK (PLAYER ACCREDITATION & TEAM PAYMENTS)
+    # ------------------------------------------
+    def get_verification_desk(
+        self, tournament_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        uni_map = self._get_university_map()
+        tournament_title = "All Tournaments"
+        if tournament_id and is_valid_uuid(tournament_id):
+            t_row = self._get_tournament_row(tournament_id)
+            tournament_title = t_row["title"]
+
+        # 1. Team Payments
+        tt_query = self.client.table("tournament_teams").select("id, tournament_id, team_id")
+        if tournament_id and is_valid_uuid(tournament_id):
+            tt_query = tt_query.eq("tournament_id", tournament_id)
+        tt_rows = tt_query.execute().data or []
+
+        tt_map = {str(r["id"]): r for r in tt_rows}
+        t_ids = list({str(r["tournament_id"]) for r in tt_rows})
+        team_ids = list({str(r["team_id"]) for r in tt_rows})
+
+        t_titles: Dict[str, str] = {}
+        if t_ids:
+            tr = self.client.table("tournaments").select("id, title").in_("id", t_ids).execute()
+            t_titles = {str(x["id"]): x["title"] for x in (tr.data or [])}
+
+        teams_info: Dict[str, Dict[str, Any]] = {}
+        if team_ids:
+            tmr = self.client.table("teams").select("id, name, university_id").in_("id", team_ids).execute()
+            teams_info = {str(x["id"]): x for x in (tmr.data or [])}
+
+        pending_payments: List[Dict[str, Any]] = []
+        if tt_map:
+            pay_res = (
+                self.client.table("payments")
+                .select("*")
+                .in_("tournament_team_id", list(tt_map.keys()))
+                .order("submitted_at", desc=True)
+                .execute()
+            )
+            for p in (pay_res.data or []):
+                tt = tt_map.get(str(p["tournament_team_id"]))
+                if not tt:
+                    continue
+                tid = str(tt["tournament_id"])
+                tm_id = str(tt["team_id"])
+                tm = teams_info.get(tm_id, {})
+                st = (p.get("status") or "PENDING").lower()
+                pending_payments.append({
+                    "id": str(p["id"]),
+                    "tournamentId": tid,
+                    "tournamentTitle": t_titles.get(tid, tournament_title),
+                    "teamId": tm_id,
+                    "teamName": tm.get("name", "Team"),
+                    "university": uni_map.get(str(tm.get("university_id") or ""), "University"),
+                    "amountEgp": p.get("amount_egp") or 0,
+                    "method": map_payment_method_from_db(p.get("method")),
+                    "referenceCode": p.get("reference_code") or "",
+                    "receiptImageUrl": p.get("receipt_image_url") or "",
+                    "submittedAt": str(p.get("submitted_at") or ""),
+                    "status": st if st in ("paid", "pending", "rejected") else "pending",
+                    "rejectionReason": p.get("rejection_reason"),
+                    "rosterCount": 0,
+                    "rosterVerifiedCount": 0,
+                })
+
+        # 2. Player Accreditation Reviews
+        u_res = (
+            self.client.table("users")
+            .select(
+                "id, full_name, first_name, last_name, university_id, student_academic_id, "
+                "national_id_number, student_id_card_url, national_id_front_url, national_id_back_url, "
+                "verification_status, verification_submitted_at, rejection_reason, roles"
+            )
+            .is_("deleted_at", "null")
+            .order("created_at", desc=True)
+            .limit(100)
+            .execute()
+        )
+        player_reviews: List[Dict[str, Any]] = []
+        for u in (u_res.data or []):
+            roles = [str(r).upper() for r in (u.get("roles") or [])]
+            if roles and "ATHLETE" not in roles:
+                continue
+            v_st = (u.get("verification_status") or "PENDING").lower()
+            norm_v = v_st if v_st in ("pending", "verified", "rejected") else "pending"
+            player_reviews.append({
+                "id": str(u["id"]),
+                "tournamentId": tournament_id or "",
+                "tournamentTitle": tournament_title,
+                "teamId": "",
+                "teamName": "University Athlete",
+                "university": uni_map.get(str(u.get("university_id") or ""), "University"),
+                "playerName": u.get("full_name") or f"{u.get('first_name', '')} {u.get('last_name', '')}".strip(),
+                "jerseyNumber": 0,
+                "position": "Athlete",
+                "avatarUrl": STANDARD_ATHLETE_AVATAR,
+                "studentIdCardUrl": u.get("student_id_card_url") or "",
+                "nationalIdCardFrontUrl": u.get("national_id_front_url") or "",
+                "nationalIdCardBackUrl": u.get("national_id_back_url") or "",
+                "studentAcademicId": u.get("student_academic_id") or "",
+                "nationalIdNumber": u.get("national_id_number") or "",
+                "submittedAt": str(u.get("verification_submitted_at") or ""),
+                "status": norm_v,
+                "rejectionReason": u.get("rejection_reason"),
+            })
+
+        return {
+            "tournamentId": tournament_id or "all",
+            "tournamentTitle": tournament_title,
+            "pendingPayments": pending_payments,
+            "playerCardReviews": player_reviews,
+        }
 
     def review_payment(
-        self, payment_id: str, status: str, rejection_reason: Optional[str]
+        self,
+        payment_id: str,
+        status: str,
+        rejection_reason: Optional[str],
+        reviewer_id: Optional[str] = None,
     ) -> bool:
-        if is_valid_uuid(payment_id):
-            try:
-                self.client.table("payments").update({
-                    "status": status.upper(),
-                    "rejection_reason": rejection_reason,
-                }).eq("id", payment_id).execute()
-            except Exception as e:
-                print(f"[WARN] Error updating payment: {e}")
+        if not is_valid_uuid(payment_id):
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Payment not found")
+        upd: Dict[str, Any] = {
+            "status": status.upper(),
+            "rejection_reason": rejection_reason,
+            "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if reviewer_id and is_valid_uuid(reviewer_id):
+            upd["reviewed_by"] = reviewer_id
+        self.client.table("payments").update(upd).eq("id", payment_id).execute()
         return True
 
     def review_player_card(
-        self, review_id: str, status: str, rejection_reason: Optional[str]
+        self,
+        review_id: str,
+        status: str,
+        rejection_reason: Optional[str],
+        reviewer_id: Optional[str] = None,
     ) -> bool:
+        if not is_valid_uuid(review_id):
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Player not found")
+        upd: Dict[str, Any] = {
+            "verification_status": status.upper(),
+            "rejection_reason": rejection_reason,
+            "verified_at": datetime.now(timezone.utc).isoformat() if status.lower() == "verified" else None,
+        }
+        if reviewer_id and is_valid_uuid(reviewer_id):
+            upd["verified_by"] = reviewer_id
+        self.client.table("users").update(upd).eq("id", review_id).execute()
         return True
 
-    # Match Day Controller operations
+    # ------------------------------------------
+    # LEGACY MATCH DAY STUBS (BACKWARD COMPATIBILITY)
+    # ------------------------------------------
     def get_live_match(self, match_id: str) -> Dict[str, Any]:
-        return self.live_state
+        return self._legacy_live_state or {
+            "id": match_id,
+            "tournamentId": "",
+            "tournamentTitle": "",
+            "stage": "Match",
+            "pitch": "",
+            "scheduledTime": "",
+            "teamA": {"id": "", "name": "Team A", "university": "", "logoUrl": "", "score": 0, "roster": []},
+            "teamB": {"id": "", "name": "Team B", "university": "", "logoUrl": "", "score": 0, "roster": []},
+            "clockSeconds": 0,
+            "clockRunning": False,
+            "period": "Pre-Match Roll Call",
+            "events": [],
+            "isEnded": False,
+        }
 
     def update_roll_call(self, match_id: str, player_id: str, status: str) -> bool:
-        for team_key in ["teamA", "teamB"]:
-            for player in self.live_state[team_key]["roster"]:
-                if player["id"] == player_id:
-                    player["rollCallStatus"] = status
-                    player["checkInTime"] = (
-                        datetime.now(timezone.utc).strftime("%H:%M") if status == "present" else None
-                    )
         return True
 
     def log_match_event(self, match_id: str, event_data: Dict[str, Any]) -> Dict[str, Any]:
-        new_event = {
-            "id": f"evt-{len(self.live_state['events']) + 1}",
-            "minute": event_data["minute"],
-            "type": event_data["type"],
-            "team": event_data["team"],
-            "playerName": event_data["playerName"],
-            "details": event_data.get("details"),
-        }
-        self.live_state["events"].insert(0, new_event)
-
-        if event_data["type"] == "goal":
-            team_key = event_data["team"]
-            self.live_state[team_key]["score"] += 1
-
-        return {
-            "matchId": match_id,
-            "scoreA": self.live_state["teamA"]["score"],
-            "scoreB": self.live_state["teamB"]["score"],
-            "eventLoggedId": new_event["id"],
-        }
+        return {"matchId": match_id, "scoreA": 0, "scoreB": 0, "eventLoggedId": str(uuid.uuid4())}
 
     def update_match_clock(self, match_id: str, clock_data: Dict[str, Any]) -> bool:
-        action = clock_data.get("action")
-        if action == "start":
-            self.live_state["clockRunning"] = True
-        elif action == "pause":
-            self.live_state["clockRunning"] = False
-        elif action == "reset":
-            self.live_state["clockSeconds"] = 0
-            self.live_state["clockRunning"] = False
-        elif action == "set_period" and clock_data.get("period"):
-            self.live_state["period"] = clock_data["period"]
-
-        if clock_data.get("clockSeconds") is not None:
-            self.live_state["clockSeconds"] = clock_data["clockSeconds"]
-
         return True
 
     def end_match(self, match_id: str, winner_team_id: Optional[str]) -> bool:
-        self.live_state["isEnded"] = True
-        self.live_state["clockRunning"] = False
-        self.live_state["period"] = "Full-Time (Ended)"
-        self.live_state["winnerTeamId"] = winner_team_id
         return True

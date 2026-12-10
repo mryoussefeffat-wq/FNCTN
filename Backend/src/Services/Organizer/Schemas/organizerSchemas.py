@@ -1,12 +1,14 @@
-"""Pydantic schemas for Tournament Organizer & Match Day Controller."""
+"""Pydantic schemas for Tournament Organizer Portal (Staff / Committee Pitch Tools)."""
 
-from typing import List, Optional, Literal
+from typing import Dict, List, Optional, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
 TournamentStatusEnum = Literal["live", "upcoming", "completed"]
 RollCallStatusEnum = Literal["present", "no_show", "unmarked"]
 PaymentReviewStatusEnum = Literal["paid", "pending", "rejected"]
+FixtureMatchStatusEnum = Literal["scheduled", "completed", "postponed", "cancelled"]
+BracketSizeEnum = Literal[4, 8, 16]
 MatchPeriodEnum = Literal[
     "Pre-Match Roll Call",
     "1st Half",
@@ -18,79 +20,316 @@ MatchPeriodEnum = Literal[
 ]
 
 
+# ==========================================
+# TOURNAMENT INFO, SPONSORS & FAN SERVICES
+# ==========================================
 class OrganizerSponsorSchema(BaseModel):
     id: Optional[str] = None
     name: str
-    tier: Literal["Title", "Presenting", "Official Partner", "Supporter"] = "Title"
-    logoUrl: str
+    tier: Literal["Title", "Presenting", "Official Partner", "Supporter"] = "Official Partner"
+    logoUrl: Optional[str] = ""
     tagline: Optional[str] = None
+    description: Optional[str] = None
 
 
 class OrganizerFanServiceSchema(BaseModel):
     id: Optional[str] = None
-    icon: str
+    icon: Optional[str] = ""
     label: str
     enabled: bool = True
 
 
 class TournamentRulesSchema(BaseModel):
-    matchDurationMinutes: int = 80
-    extraTimeEnabled: bool = True
-    penaltyShootoutEnabled: bool = True
+    matchDurationMinutes: int = 90
+    extraTimeEnabled: bool = False
+    penaltyShootoutEnabled: bool = False
     maxSubstitutes: int = 5
-    summary: str = "Standard ECAL collegiate rules."
+    summary: str = ""
 
 
 class OrganizerTournamentSummary(BaseModel):
     id: str
     title: str
     sport: str
+    universityLeague: str = ""
     status: TournamentStatusEnum
     startDate: str
     endDate: str
     venue: str
+    pitchName: str = ""
     enrolledTeamsCount: int
     maxTeams: int
     entryFeeEgp: int
     collectedFeesEgp: int
     totalExpectedFeesEgp: int
     pendingVerificationsCount: int
+    fanServices: List[OrganizerFanServiceSchema] = Field(default_factory=list)
 
 
 class OrganizerDashboardResponse(BaseModel):
     organizerCommittee: str
+    distinctUniversitiesCount: int = 0
+    pendingIdCount: int = 0
+    pendingFeeCount: int = 0
     tournaments: List[OrganizerTournamentSummary] = Field(default_factory=list)
+
+
+class TournamentDropdownItem(BaseModel):
+    id: str
+    title: str
+    sport: str
+    status: TournamentStatusEnum
+    enrolledTeamsCount: int
+    maxTeams: int
+    bracketSize: BracketSizeEnum = 8
 
 
 class CreateTournamentPayload(BaseModel):
     title: str = Field(..., min_length=3, max_length=150)
     sport: str = Field(..., min_length=2, max_length=50)
-    universityLeague: str = Field(..., min_length=2, max_length=100)
-    startDate: str
-    endDate: str
-    venue: str
-    pitchName: str
-    maxTeams: int = Field(default=16, ge=2, le=128)
+    universityLeague: Optional[str] = Field(default="Egyptian Inter-University League", max_length=150)
+    status: TournamentStatusEnum = "upcoming"
+    startDate: Optional[str] = ""
+    endDate: Optional[str] = ""
+    venue: str = Field(..., min_length=2, max_length=255)
+    pitchName: Optional[str] = ""
+    maxTeams: int = Field(default=8, ge=2, le=128)
     entryFeeEgp: int = Field(default=0, ge=0)
     paymentInstructions: Optional[str] = ""
+    rulesSummary: Optional[str] = ""
+    bracketSize: Optional[BracketSizeEnum] = None
+    fanServices: List[OrganizerFanServiceSchema] = Field(default_factory=list)
+    sponsors: List[OrganizerSponsorSchema] = Field(default_factory=list)
 
 
 class TournamentSetupData(BaseModel):
     id: str
     title: str
     sport: str
+    universityLeague: str = ""
+    status: TournamentStatusEnum = "upcoming"
+    startDate: str = ""
+    endDate: str = ""
+    venue: str = ""
+    pitchName: str = ""
+    maxTeams: int = 8
+    enrolledTeamsCount: int = 0
+    entryFeeEgp: int = 0
+    paymentInstructions: str = ""
+    bracketSize: BracketSizeEnum = 8
     rules: TournamentRulesSchema
     sponsors: List[OrganizerSponsorSchema] = Field(default_factory=list)
     fanServices: List[OrganizerFanServiceSchema] = Field(default_factory=list)
 
 
 class UpdateTournamentSetupPayload(BaseModel):
+    title: Optional[str] = None
+    sport: Optional[str] = None
+    universityLeague: Optional[str] = None
+    status: Optional[TournamentStatusEnum] = None
+    startDate: Optional[str] = None
+    endDate: Optional[str] = None
+    venue: Optional[str] = None
+    pitchName: Optional[str] = None
+    maxTeams: Optional[int] = Field(default=None, ge=2, le=128)
+    entryFeeEgp: Optional[int] = Field(default=None, ge=0)
+    paymentInstructions: Optional[str] = None
+    rulesSummary: Optional[str] = None
     rules: Optional[TournamentRulesSchema] = None
     sponsors: Optional[List[OrganizerSponsorSchema]] = None
     fanServices: Optional[List[OrganizerFanServiceSchema]] = None
 
 
-# Verification Desk Schemas
+# ==========================================
+# TOURNAMENTS STUDIO: BRACKET SETUP & SCHEDULE
+# ==========================================
+class TournamentTeamSlotSchema(BaseModel):
+    id: str
+    name: str
+    university: str
+    code: str
+    color: Optional[str] = "#A60E13"
+    status: Literal["verified", "pending"] = "verified"
+
+
+class BracketMatchSlotSchema(BaseModel):
+    id: Optional[str] = None
+    matchNumber: int = Field(..., ge=1)
+    label: str
+    teamAId: Optional[str] = None
+    teamBId: Optional[str] = None
+
+
+class TournamentBracketResponse(BaseModel):
+    tournamentId: str
+    bracketSize: BracketSizeEnum
+    assignedTeams: List[TournamentTeamSlotSchema] = Field(default_factory=list)
+    bracketMatches: List[BracketMatchSlotSchema] = Field(default_factory=list)
+
+
+class SaveTournamentBracketPayload(BaseModel):
+    bracketSize: BracketSizeEnum
+    bracketMatches: List[BracketMatchSlotSchema] = Field(default_factory=list)
+
+
+class MatchScheduleItemSchema(BaseModel):
+    matchId: str
+    stage: str
+    label: str
+    teamAName: Optional[str] = None
+    teamBName: Optional[str] = None
+    date: str = ""
+    startTime: str = ""
+    endTime: str = ""
+    venue: str = ""
+
+
+class TournamentScheduleResponse(BaseModel):
+    tournamentId: str
+    defaultVenue: str = ""
+    matches: List[MatchScheduleItemSchema] = Field(default_factory=list)
+
+
+class SaveMatchScheduleInput(BaseModel):
+    matchId: str
+    date: str = ""
+    startTime: str = ""
+    endTime: str = ""
+    venue: str = ""
+
+
+class SaveTournamentSchedulePayload(BaseModel):
+    schedules: List[SaveMatchScheduleInput] = Field(default_factory=list)
+
+
+# ==========================================
+# MANAGE TEAMS & UNIVERSITY ROSTERS
+# ==========================================
+class UniversityPlayerCandidateSchema(BaseModel):
+    id: str
+    name: str
+    university: str
+    faculty: str = ""
+    sport: str = "Football"
+    position: str = ""
+    jerseyNumber: int = 0
+    studentAcademicId: str = ""
+    avatarUrl: str = "/standard-athlete-avatar.jpg"
+    verificationStatus: Literal["verified", "pending"] = "pending"
+    otherTeamNames: List[str] = Field(default_factory=list)
+
+
+class OrganizerManagedTeamSchema(BaseModel):
+    id: str
+    name: str
+    code: str
+    university: str
+    sport: str
+    color: str = "#A60E13"
+    createdAt: str
+    captainPlayerId: Optional[str] = None
+    playerIds: List[str] = Field(default_factory=list)
+    playerCount: int = 0
+
+
+class CreateOrganizerTeamPayload(BaseModel):
+    name: str = Field(..., min_length=2, max_length=150)
+    university: str = Field(..., min_length=2, max_length=255)
+    sport: str = Field(..., min_length=2, max_length=50)
+    code: Optional[str] = Field(default=None, max_length=10)
+    color: Optional[str] = Field(default="#A60E13", max_length=7)
+
+
+class TeamRosterResponse(BaseModel):
+    teamId: str
+    teamName: str
+    university: str
+    captainPlayerId: Optional[str] = None
+    players: List[UniversityPlayerCandidateSchema] = Field(default_factory=list)
+
+
+class UniversityPlayersResponse(BaseModel):
+    university: str
+    total: int
+    page: int
+    limit: int
+    players: List[UniversityPlayerCandidateSchema] = Field(default_factory=list)
+
+
+class AddTeamPlayersPayload(BaseModel):
+    playerIds: List[str] = Field(..., min_length=1)
+
+
+class SetTeamCaptainPayload(BaseModel):
+    playerId: str
+
+
+# ==========================================
+# TOURNAMENT ENROLLMENTS
+# ==========================================
+class TournamentEnrollmentsResponse(BaseModel):
+    tournamentId: str
+    tournamentTitle: str
+    sport: str
+    maxTeams: int
+    enrolledTeams: List[TournamentTeamSlotSchema] = Field(default_factory=list)
+
+
+class EnrollTeamPayload(BaseModel):
+    teamId: str
+
+
+# ==========================================
+# FIXTURES CONTROL (BRACKET RESULTS & ACTIONS)
+# ==========================================
+class FixtureMatchSchema(BaseModel):
+    matchId: str
+    roundNumber: int
+    matchNumber: int
+    stage: str
+    label: str
+    teamA: Optional[TournamentTeamSlotSchema] = None
+    teamB: Optional[TournamentTeamSlotSchema] = None
+    placeholderA: str = "TBD"
+    placeholderB: str = "TBD"
+    scoreA: int = 0
+    scoreB: int = 0
+    winnerSlot: Optional[Literal["teamA", "teamB"]] = None
+    winnerTeamId: Optional[str] = None
+    status: FixtureMatchStatusEnum = "scheduled"
+    note: Optional[str] = None
+    date: str = ""
+    startTime: str = ""
+    endTime: str = ""
+    venue: str = ""
+
+
+class FixtureRoundSchema(BaseModel):
+    roundNumber: int
+    title: str
+    matches: List[FixtureMatchSchema] = Field(default_factory=list)
+
+
+class TournamentFixturesResponse(BaseModel):
+    tournamentId: str
+    tournamentTitle: str
+    sport: str
+    bracketSize: BracketSizeEnum
+    champion: Optional[TournamentTeamSlotSchema] = None
+    rounds: List[FixtureRoundSchema] = Field(default_factory=list)
+
+
+class UpdateFixtureMatchPayload(BaseModel):
+    scoreA: int = Field(default=0, ge=0)
+    scoreB: int = Field(default=0, ge=0)
+    status: FixtureMatchStatusEnum = "scheduled"
+    winnerSlot: Optional[Literal["teamA", "teamB"]] = None
+    note: Optional[str] = None
+
+
+# ==========================================
+# VERIFICATION & PAYMENT REVIEW DESK
+# ==========================================
 class TeamPaymentItemSchema(BaseModel):
     id: str
     tournamentId: str
@@ -120,9 +359,9 @@ class PlayerReviewItemSchema(BaseModel):
     jerseyNumber: int
     position: str
     avatarUrl: str
-    studentIdCardUrl: str
-    nationalIdCardFrontUrl: str
-    nationalIdCardBackUrl: str
+    studentIdCardUrl: str = ""
+    nationalIdCardFrontUrl: str = ""
+    nationalIdCardBackUrl: str = ""
     studentAcademicId: str
     nationalIdNumber: str
     submittedAt: str
@@ -147,7 +386,9 @@ class PlayerCardReviewPayload(BaseModel):
     rejectionReason: Optional[str] = None
 
 
-# Match Day Controller Schemas
+# ==========================================
+# LEGACY LIVE MATCH CONTROLLER SCHEMAS (KEPT FOR BACKWARD COMPATIBILITY)
+# ==========================================
 class RollCallPlayerSchema(BaseModel):
     id: str
     name: str

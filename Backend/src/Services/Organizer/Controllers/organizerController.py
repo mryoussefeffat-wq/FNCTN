@@ -1,36 +1,59 @@
-"""Business controller for Tournament Organizer & Match Day."""
+"""Business controller for Tournament Organizer Portal (Staff / Committee Pitch Tools)."""
 
-from typing import Optional
-from fastapi import HTTPException, status
+from typing import List, Optional
 from Organizer.Repositories.Interfaces.organizerRepositoryInterface import (
     OrganizerRepositoryInterface,
 )
 from Organizer.Schemas.organizerSchemas import (
+    AddTeamPlayersPayload,
+    CreateOrganizerTeamPayload,
     CreateTournamentPayload,
     EndMatchPayload,
+    EnrollTeamPayload,
     LiveMatchControllerState,
     MatchClockUpdatePayload,
     MatchScoreEventPayload,
     MatchScoreEventResponse,
     OrganizerDashboardResponse,
+    OrganizerManagedTeamSchema,
     PaymentReviewPayload,
     PlayerCardReviewPayload,
     RollCallUpdatePayload,
+    SaveTournamentBracketPayload,
+    SaveTournamentSchedulePayload,
+    SetTeamCaptainPayload,
+    TeamRosterResponse,
+    TournamentBracketResponse,
+    TournamentDropdownItem,
+    TournamentEnrollmentsResponse,
+    TournamentFixturesResponse,
+    TournamentScheduleResponse,
     TournamentSetupData,
+    UniversityPlayersResponse,
+    UpdateFixtureMatchPayload,
     UpdateTournamentSetupPayload,
     VerificationDeskResponse,
 )
 
 
+# ------------------------------------------
+# DASHBOARD & TOURNAMENT INFO
+# ------------------------------------------
 def get_dashboard(organizer_id: str, repo: OrganizerRepositoryInterface) -> OrganizerDashboardResponse:
     data = repo.get_dashboard(organizer_id)
     return OrganizerDashboardResponse(**data)
 
 
+def list_tournaments(repo: OrganizerRepositoryInterface) -> List[TournamentDropdownItem]:
+    rows = repo.list_tournaments()
+    return [TournamentDropdownItem(**r) for r in rows]
+
+
 def create_tournament(
     organizer_id: str, payload: CreateTournamentPayload, repo: OrganizerRepositoryInterface
-) -> dict:
-    return repo.create_tournament(organizer_id, payload.model_dump())
+) -> TournamentSetupData:
+    data = repo.create_tournament(organizer_id, payload.model_dump())
+    return TournamentSetupData(**data)
 
 
 def get_setup(tournament_id: str, repo: OrganizerRepositoryInterface) -> TournamentSetupData:
@@ -48,28 +71,183 @@ def update_setup(
     return TournamentSetupData(**data)
 
 
-def get_verification_desk(
+def delete_tournament(tournament_id: str, repo: OrganizerRepositoryInterface) -> dict:
+    success = repo.delete_tournament(tournament_id)
+    return {"success": success}
+
+
+# ------------------------------------------
+# TOURNAMENTS STUDIO: BRACKET & SCHEDULE
+# ------------------------------------------
+def get_bracket(tournament_id: str, repo: OrganizerRepositoryInterface) -> TournamentBracketResponse:
+    data = repo.get_tournament_bracket(tournament_id)
+    return TournamentBracketResponse(**data)
+
+
+def save_bracket(
+    tournament_id: str,
+    payload: SaveTournamentBracketPayload,
+    repo: OrganizerRepositoryInterface,
+) -> TournamentBracketResponse:
+    data = repo.save_tournament_bracket(
+        tournament_id,
+        payload.bracketSize,
+        [m.model_dump() for m in payload.bracketMatches],
+    )
+    return TournamentBracketResponse(**data)
+
+
+def get_schedule(tournament_id: str, repo: OrganizerRepositoryInterface) -> TournamentScheduleResponse:
+    data = repo.get_tournament_schedule(tournament_id)
+    return TournamentScheduleResponse(**data)
+
+
+def save_schedule(
+    tournament_id: str,
+    payload: SaveTournamentSchedulePayload,
+    repo: OrganizerRepositoryInterface,
+) -> TournamentScheduleResponse:
+    data = repo.save_tournament_schedule(
+        tournament_id,
+        [s.model_dump() for s in payload.schedules],
+    )
+    return TournamentScheduleResponse(**data)
+
+
+# ------------------------------------------
+# MANAGE TEAMS & UNIVERSITY ROSTERS
+# ------------------------------------------
+def list_teams(
+    university: Optional[str],
+    search: Optional[str],
+    sport: Optional[str],
+    repo: OrganizerRepositoryInterface,
+) -> List[OrganizerManagedTeamSchema]:
+    rows = repo.list_organizer_teams(university=university, search=search, sport=sport)
+    return [OrganizerManagedTeamSchema(**r) for r in rows]
+
+
+def create_team(
+    payload: CreateOrganizerTeamPayload, repo: OrganizerRepositoryInterface
+) -> OrganizerManagedTeamSchema:
+    data = repo.create_organizer_team(payload.model_dump())
+    return OrganizerManagedTeamSchema(**data)
+
+
+def delete_team(team_id: str, repo: OrganizerRepositoryInterface) -> dict:
+    success = repo.delete_organizer_team(team_id)
+    return {"success": success}
+
+
+def get_team_roster(team_id: str, repo: OrganizerRepositoryInterface) -> TeamRosterResponse:
+    data = repo.get_team_roster(team_id)
+    return TeamRosterResponse(**data)
+
+
+def list_university_players(
+    university: str,
+    search: Optional[str],
+    page: int,
+    limit: int,
+    repo: OrganizerRepositoryInterface,
+) -> UniversityPlayersResponse:
+    data = repo.list_university_players(university=university, search=search, page=page, limit=limit)
+    return UniversityPlayersResponse(**data)
+
+
+def add_team_players(
+    team_id: str, payload: AddTeamPlayersPayload, repo: OrganizerRepositoryInterface
+) -> TeamRosterResponse:
+    data = repo.add_team_players(team_id, payload.playerIds)
+    return TeamRosterResponse(**data)
+
+
+def remove_team_player(team_id: str, player_id: str, repo: OrganizerRepositoryInterface) -> dict:
+    success = repo.remove_team_player(team_id, player_id)
+    return {"success": success}
+
+
+def set_team_captain(
+    team_id: str, payload: SetTeamCaptainPayload, repo: OrganizerRepositoryInterface
+) -> dict:
+    success = repo.set_team_captain(team_id, payload.playerId)
+    return {"success": success}
+
+
+# ------------------------------------------
+# TOURNAMENT ENROLLMENTS
+# ------------------------------------------
+def get_enrollments(
     tournament_id: str, repo: OrganizerRepositoryInterface
+) -> TournamentEnrollmentsResponse:
+    data = repo.get_tournament_enrollments(tournament_id)
+    return TournamentEnrollmentsResponse(**data)
+
+
+def enroll_team(
+    tournament_id: str, payload: EnrollTeamPayload, repo: OrganizerRepositoryInterface
+) -> TournamentEnrollmentsResponse:
+    data = repo.enroll_team_in_tournament(tournament_id, payload.teamId)
+    return TournamentEnrollmentsResponse(**data)
+
+
+def unenroll_team(
+    tournament_id: str, team_id: str, repo: OrganizerRepositoryInterface
+) -> dict:
+    success = repo.unenroll_team_from_tournament(tournament_id, team_id)
+    return {"success": success}
+
+
+# ------------------------------------------
+# FIXTURES CONTROL
+# ------------------------------------------
+def get_fixtures(
+    tournament_id: str, repo: OrganizerRepositoryInterface
+) -> TournamentFixturesResponse:
+    data = repo.get_tournament_fixtures(tournament_id)
+    return TournamentFixturesResponse(**data)
+
+
+def update_fixture_match(
+    match_id: str, payload: UpdateFixtureMatchPayload, repo: OrganizerRepositoryInterface
+) -> TournamentFixturesResponse:
+    data = repo.update_fixture_match(match_id, payload.model_dump())
+    return TournamentFixturesResponse(**data)
+
+
+# ------------------------------------------
+# REVIEW DESK
+# ------------------------------------------
+def get_verification_desk(
+    tournament_id: Optional[str], repo: OrganizerRepositoryInterface
 ) -> VerificationDeskResponse:
     data = repo.get_verification_desk(tournament_id)
     return VerificationDeskResponse(**data)
 
 
 def review_payment(
-    payment_id: str, payload: PaymentReviewPayload, repo: OrganizerRepositoryInterface
+    payment_id: str,
+    payload: PaymentReviewPayload,
+    reviewer_id: str,
+    repo: OrganizerRepositoryInterface,
 ) -> dict:
-    success = repo.review_payment(payment_id, payload.status, payload.rejectionReason)
+    success = repo.review_payment(payment_id, payload.status, payload.rejectionReason, reviewer_id)
     return {"success": success}
 
 
 def review_player_card(
-    review_id: str, payload: PlayerCardReviewPayload, repo: OrganizerRepositoryInterface
+    review_id: str,
+    payload: PlayerCardReviewPayload,
+    reviewer_id: str,
+    repo: OrganizerRepositoryInterface,
 ) -> dict:
-    success = repo.review_player_card(review_id, payload.status, payload.rejectionReason)
+    success = repo.review_player_card(review_id, payload.status, payload.rejectionReason, reviewer_id)
     return {"success": success}
 
 
-# Match Day Controller
+# ------------------------------------------
+# LEGACY MATCH DAY CONTROLLER
+# ------------------------------------------
 def get_live_match(match_id: str, repo: OrganizerRepositoryInterface) -> LiveMatchControllerState:
     data = repo.get_live_match(match_id)
     return LiveMatchControllerState(**data)
