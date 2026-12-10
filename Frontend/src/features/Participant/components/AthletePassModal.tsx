@@ -1,5 +1,6 @@
 import { useState } from "react"
 import type { AthleteProfile, UpcomingMatch } from "../../../types/participant"
+import { STANDARD_ATHLETE_AVATAR } from "../../../utils/constants"
 
 interface AthletePassModalProps {
   isOpen: boolean
@@ -175,10 +176,10 @@ export default function AthletePassModal({
         console.warn("Could not save pass to localStorage:", storageErr)
       }
 
-      // 2. Preload QR code image and athlete photo
+      // 2. Preload QR code image and standard athlete photo
       const [qrImg, athleteImg] = await Promise.all([
         loadImageSafe(qrImageUrl),
-        loadImageSafe(athlete.photoUrl || ""),
+        loadImageSafe(STANDARD_ATHLETE_AVATAR),
       ])
 
       // 3. Render offscreen high-resolution Canvas (Retina 2x scale: 1040 x 1280)
@@ -498,7 +499,7 @@ export default function AthletePassModal({
           <div className="flex items-start gap-4">
             <div className="relative shrink-0">
               <img
-                src={athlete.photoUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb"}
+                src={STANDARD_ATHLETE_AVATAR}
                 alt={`${athlete.firstName} ${athlete.lastName}`}
                 className="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl object-cover border-2 border-white/20 shadow-lg"
               />

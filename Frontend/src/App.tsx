@@ -8,13 +8,7 @@ import LoginView from "./components/LoginView"
 import { Phone } from "./components/PhoneLayout"
 import ParticipantContainer from "./features/Participant/ParticipantContainer"
 import OrganizerContainer from "./features/Organizer/OrganizerContainer"
-import UniversityAdminContainer from "./features/UniversityAdmin/UniversityAdminContainer"
-import UniversityAuthView from "./features/UniversityAdmin/components/UniversityAuthView"
-import UniversityAdminOnboarding from "./features/UniversityAdmin/components/UniversityAdminOnboarding"
-import AthleteUniversityAccessRestricted from "./features/UniversityAdmin/components/AthleteUniversityAccessRestricted"
 import { useAuth } from "./hooks/useAuth"
-import { USER_STORAGE_KEY } from "./services/apiClient"
-import type { AuthUser } from "./types/api"
 
 export type AppViewMode = "landing" | "portal" | "organizer" | "fanhub" | "university"
 
@@ -23,20 +17,21 @@ export const VIEW_MODE_STORAGE_KEY = "fnctn_view_mode"
 function getInitialViewMode(isAuthenticated: boolean, role?: string): AppViewMode {
   if (isAuthenticated) {
     if (role === "organizer") return "organizer"
-    if (role === "university") return "university"
+    // University Directorate is deactivated for this release
+    if (role === "university") return "landing"
     return "portal"
   }
 
   try {
     const hash = window.location.hash.replace(/^#/, "").toLowerCase()
-    if (["portal", "organizer", "university", "landing"].includes(hash)) {
+    if (["portal", "organizer", "landing"].includes(hash)) {
       return hash as AppViewMode
     }
   } catch {}
 
   try {
     const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY) as AppViewMode | null
-    if (saved && ["portal", "organizer", "university", "landing"].includes(saved)) {
+    if (saved && ["portal", "organizer", "landing"].includes(saved)) {
       return saved === "portal" ? "landing" : saved
     }
   } catch {}
@@ -62,33 +57,11 @@ export default function App() {
     email: "",
   })
 
-  // University Administrator Session State
-  const [universityAdminUser, setUniversityAdminUser] = useState<AuthUser | null>(() => {
-    if (user && user.role === "university") return user
-    try {
-      const stored = localStorage.getItem(USER_STORAGE_KEY)
-      if (stored) {
-        const parsed = JSON.parse(stored) as AuthUser
-        if (parsed.role === "university") return parsed
-      }
-    } catch {}
-    return null
-  })
-
-  // Synchronize university administrator state with active auth session
-  useEffect(() => {
-    if (user && user.role === "university") {
-      setUniversityAdminUser(user)
-    } else {
-      setUniversityAdminUser(null)
-    }
-  }, [user, isAuthenticated])
-
   function setViewMode(mode: AppViewMode) {
     let target = mode
-    // RBAC Guard: If authenticated as University Admin, cannot access athlete portal / login / signup
-    if (isAuthenticated && user?.role === "university" && target === "portal") {
-      target = "university"
+    // University Directorate & Fan Hub are deactivated for this release
+    if (target === "university" || target === "fanhub") {
+      target = "landing"
     }
     // RBAC Guard: If authenticated as Athlete, cannot leave athlete portal as long as logged in
     if (isAuthenticated && user?.role !== "university" && user?.role !== "organizer") {
@@ -110,13 +83,16 @@ export default function App() {
   // Synchronize authentication state & role boundaries
   useEffect(() => {
     if (isAuthenticated) {
-      setAuthed(true)
-      // If Uni Admin is somehow on portal view, force to university directorate
-      if (user?.role === "university" && viewMode === "portal") {
-        setViewMode("university")
+      // University Directorate is deactivated: terminate any stored university session and return to landing
+      if (user?.role === "university") {
+        setAuthed(false)
+        void authLogout()
+        setViewMode("landing")
+        return
       }
+      setAuthed(true)
       // If athlete is authenticated, force to portal view
-      if (user?.role !== "university" && user?.role !== "organizer" && viewMode !== "portal") {
+      if (user?.role !== "organizer" && viewMode !== "portal") {
         setViewMode("portal")
       }
     } else {
@@ -129,13 +105,7 @@ export default function App() {
     function handleNavigation() {
       if (isAuthenticated) {
         if (user?.role === "university") {
-          if (window.location.hash !== "#university") {
-            window.location.hash = "university"
-          }
-          setViewModeState("university")
-          try {
-            localStorage.setItem(VIEW_MODE_STORAGE_KEY, "university")
-          } catch {}
+          setViewMode("landing")
           return
         }
         if (user?.role !== "organizer") {
@@ -152,12 +122,18 @@ export default function App() {
       }
 
       const hash = window.location.hash.replace(/^#/, "").toLowerCase()
-      if (["portal", "organizer", "university", "landing"].includes(hash)) {
+      if (["portal", "organizer", "landing"].includes(hash)) {
         setViewModeState(hash as AppViewMode)
         try {
           localStorage.setItem(VIEW_MODE_STORAGE_KEY, hash)
         } catch {}
-      } else if (!hash) {
+      } else {
+        // Any unknown or deactivated hash (e.g. #university, #fanhub) redirects to landing
+        if (hash) {
+          try {
+            window.history.replaceState(null, "", window.location.pathname)
+          } catch {}
+        }
         setViewModeState("landing")
         try {
           localStorage.setItem(VIEW_MODE_STORAGE_KEY, "landing")
@@ -194,16 +170,10 @@ export default function App() {
     return (
       <LandingPage
         onEnterApp={() => {
-          if (isAuthenticated && user?.role === "university") {
-            setViewMode("university")
-          } else {
-            setViewMode("portal")
-          }
+          setViewMode("portal")
         }}
         onSignUpAthlete={() => {
-          if (isAuthenticated && user?.role === "university") {
-            setViewMode("university")
-          } else if (isAuthenticated && user?.role === "participant") {
+          if (isAuthenticated && user?.role === "participant") {
             setViewMode("portal")
           } else {
             setAuthScreen("signup_athlete")
@@ -212,9 +182,6 @@ export default function App() {
         }}
         onOpenOrganizerPortal={() => {
           setViewMode("organizer")
-        }}
-        onOpenUniversityPortal={() => {
-          setViewMode("university")
         }}
       />
     )
@@ -230,7 +197,6 @@ export default function App() {
       <OrganizerContainer
         onBackToLanding={() => setViewMode("landing")}
         onOpenParticipantPortal={() => setViewMode("portal")}
-        onOpenUniversity={() => setViewMode("university")}
       />
     )
   }
@@ -241,67 +207,9 @@ export default function App() {
     return null
   }
 
-  // 4. University Directorate & Registrar Admin Portal
+  // 4. University Directorate & Registrar Admin Portal (Deactivated for current release phase)
   if (viewMode === "university") {
-    // 4A. RBAC Guard: If student athlete is logged in, redirect to athlete portal
-    if (isAuthenticated && user && user.role !== "university") {
-      setViewMode("portal")
-      return null
-    }
-
-    // 4B. If unauthenticated, show Directorate Login & Staff Self Sign-up
-    if (!universityAdminUser) {
-      return (
-        <UniversityAuthView
-          onBackToLanding={() => setViewMode("landing")}
-          onLoginSuccess={(authedUser) => {
-            setUniversityAdminUser(authedUser)
-          }}
-          onRegisterSuccess={(newUser) => {
-            setUniversityAdminUser(newUser)
-          }}
-        />
-      )
-    }
-
-    // 4C. If authenticated but onboarding incomplete, show Institutional Profile Onboarding
-    if (!universityAdminUser.isOnboardingComplete) {
-      return (
-        <UniversityAdminOnboarding
-          user={universityAdminUser}
-          onBackToLanding={() => setViewMode("landing")}
-          onComplete={(completedUser) => {
-            setUniversityAdminUser(completedUser)
-          }}
-          onLogout={async () => {
-            await authLogout()
-            setUniversityAdminUser(null)
-            setViewMode("landing")
-          }}
-        />
-      )
-    }
-
-    // 4D. Fully authenticated and onboarded: Scoped Directorate Dashboard
-    return (
-      <UniversityAdminContainer
-        universityId={universityAdminUser.universityId}
-        user={universityAdminUser}
-        onBackToLanding={() => setViewMode("landing")}
-        onOpenParticipantPortal={() => setViewMode("portal")}
-        onOpenOrganizer={() => setViewMode("organizer")}
-        onLogout={async () => {
-          await authLogout()
-          setUniversityAdminUser(null)
-          setViewMode("landing")
-        }}
-      />
-    )
-  }
-
-  // 5. RBAC Guard: Logged-in University Admin must never see athlete portal or athlete login/signup
-  if (viewMode === "portal" && isAuthenticated && user?.role === "university") {
-    setViewMode("university")
+    setViewMode("landing")
     return null
   }
 
@@ -409,14 +317,8 @@ export default function App() {
               if (role === "organizer") {
                 setViewMode("organizer")
               } else if (role === "university") {
-                try {
-                  const stored = localStorage.getItem(USER_STORAGE_KEY)
-                  if (stored) {
-                    const parsed = JSON.parse(stored) as AuthUser
-                    setUniversityAdminUser(parsed)
-                  }
-                } catch {}
-                setViewMode("university")
+                // University Directorate is deactivated for this release
+                setViewMode("landing")
               } else {
                 setAuthed(true)
                 setViewMode("portal")
@@ -428,7 +330,6 @@ export default function App() {
             }}
             onBackToLanding={() => setViewMode("landing")}
             onOpenOrganizer={() => setViewMode("organizer")}
-            onOpenUniversity={() => setViewMode("university")}
             signupNotice={signupNotice}
             defaultEmail={prefillEmail}
           />

@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react"
 import type { AthleteProfile, AthleteDocument } from "../../types/participant"
-import IdUploadDropzone from "./components/IdUploadDropzone"
 
 interface ProfileSettingsViewProps {
   athlete: AthleteProfile
@@ -39,9 +38,7 @@ const POPULAR_SPORTS = [
 export default function ProfileSettingsView({
   athlete,
   onSaveProfile,
-  onUploadDoc,
   isSaving = false,
-  isUploading = false,
 }: ProfileSettingsViewProps) {
   const [form, setForm] = useState<AthleteProfile>(athlete)
   const [savedSuccess, setSavedSuccess] = useState(false)
@@ -95,7 +92,7 @@ export default function ProfileSettingsView({
             Profile Settings &amp; Accreditation Desk
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[#8E8E93]">
-            Update your collegiate eligibility credentials and securely submit required documentation.
+            Update your collegiate eligibility credentials and National ID number.
           </p>
         </div>
 
@@ -107,7 +104,7 @@ export default function ProfileSettingsView({
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6 sm:space-y-8">
-        {/* ---------------- SECTION 1: SECURE ID VERIFICATION DOCUMENTS ---------------- */}
+        {/* ---------------- SECTION 1: NATIONAL ID NUMBER (IMAGE UPLOAD DEACTIVATED) ---------------- */}
         <section className="rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 shadow-xl">
           <div className="border-b border-[#1F1F24] pb-4">
             <div className="flex items-center gap-2">
@@ -115,35 +112,36 @@ export default function ProfileSettingsView({
                 ID
               </span>
               <h2 className="font-sans font-bold text-lg sm:text-xl text-white">
-                Official Tournament Accreditation Documents
+                National ID Number
               </h2>
             </div>
             <p className="mt-1 text-xs text-white/80 leading-relaxed font-normal">
-              Per FNCTN rules, tournament organizers require both an official University Student ID
-              and National ID photo to grant match pitch clearance and eliminate unverified players.
+              Enter your official National ID number manually for tournament accreditation and athlete identity verification. File uploads are currently disabled.
             </p>
           </div>
 
-          <div className="mt-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Student ID Uploader */}
-            <IdUploadDropzone
-              label="1. Official University Student ID"
-              subLabel="Photo of your active university campus ID card"
-              documentType="student_id"
-              doc={form.studentIdDoc}
-              onUpdateDoc={(newDoc) => handleChange("studentIdDoc", newDoc)}
-              onUploadFile={(file, type) => (onUploadDoc ? onUploadDoc(file, type) : Promise.resolve())}
+          <div className="mt-5 max-w-xl">
+            <label
+              htmlFor="athlete-national-id-number"
+              className="block font-mono text-xs text-[#8E8E93] uppercase mb-1.5"
+            >
+              National ID Number *
+            </label>
+            <input
+              id="athlete-national-id-number"
+              type="text"
+              inputMode="numeric"
+              maxLength={14}
+              value={form.nationalIdNumber || ""}
+              onChange={(e) =>
+                handleChange("nationalIdNumber", e.target.value.replace(/[^0-9]/g, ""))
+              }
+              placeholder="e.g. 30209140102934"
+              className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white placeholder-[#8E8E93]/60 focus:border-[#A60E13] focus:outline-none transition font-mono tracking-wider"
             />
-
-            {/* National ID Uploader */}
-            <IdUploadDropzone
-              label="2. National ID Card or Passport"
-              subLabel="Egyptian National ID front or official passport"
-              documentType="national_id"
-              doc={form.nationalIdDoc}
-              onUpdateDoc={(newDoc) => handleChange("nationalIdDoc", newDoc)}
-              onUploadFile={(file, type) => (onUploadDoc ? onUploadDoc(file, type) : Promise.resolve())}
-            />
+            <p className="mt-1.5 font-mono text-[11px] text-[#8E8E93]">
+              Enter your 14-digit Egyptian National ID number (digits only).
+            </p>
           </div>
 
           {/* Privacy Guarantee Notice */}
@@ -152,9 +150,7 @@ export default function ProfileSettingsView({
             <div className="space-y-0.5">
               <p className="font-bold text-white">Confidentiality &amp; Data Security Guarantee</p>
               <p className="text-[#8E8E93] leading-relaxed">
-                Your ID documents are encrypted with 256-bit AES encryption. They are strictly
-                reviewed by the Tournament Accreditation Committee to verify student status and
-                are <strong>NEVER</strong> shared publicly or visible to scouting networks.
+                Your National ID number is strictly used by the Tournament Accreditation Committee to verify athlete eligibility and is <strong>NEVER</strong> shared publicly or visible to scouting networks.
               </p>
             </div>
           </div>
@@ -393,7 +389,7 @@ export default function ProfileSettingsView({
               </>
             ) : (
               <>
-                <span>Save Profile &amp; Documents</span>
+                <span>Save Profile</span>
                 <svg
                   width="14"
                   height="14"
