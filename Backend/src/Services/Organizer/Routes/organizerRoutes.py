@@ -1,40 +1,74 @@
-"""Organizer and Match Day Controller routes.
+"""Organizer Portal (Staff / Committee Pitch Tools) FastAPI routes.
 
-Thin FastAPI routes for tournament directors, verification queues, and pitch-side officials.
+All endpoints are protected by `require_staff_role` (ORGANIZER or ADMIN).
 """
 
-from fastapi import APIRouter, Depends, status
-from Athlete.dependencies import get_current_athlete_id
+from typing import List, Optional
+from fastapi import APIRouter, Depends, Query, status
 from Organizer.Controllers.organizerController import (
+    add_team_players,
+    create_team,
     create_tournament,
+    delete_team,
+    delete_tournament,
     end_match,
+    enroll_team,
+    get_bracket,
     get_dashboard,
+    get_enrollments,
+    get_fixtures,
     get_live_match,
+    get_schedule,
     get_setup,
+    get_team_roster,
     get_verification_desk,
+    list_teams,
+    list_tournaments,
+    list_university_players,
     log_match_event,
+    remove_team_player,
     review_payment,
     review_player_card,
+    save_bracket,
+    save_schedule,
+    set_team_captain,
+    unenroll_team,
+    update_fixture_match,
     update_match_clock,
     update_roll_call,
     update_setup,
 )
-from Organizer.dependencies import get_organizer_repo
+from Organizer.dependencies import get_organizer_repo, require_staff_role
 from Organizer.Repositories.Interfaces.organizerRepositoryInterface import (
     OrganizerRepositoryInterface,
 )
 from Organizer.Schemas.organizerSchemas import (
+    AddTeamPlayersPayload,
+    CreateOrganizerTeamPayload,
     CreateTournamentPayload,
     EndMatchPayload,
+    EnrollTeamPayload,
     LiveMatchControllerState,
     MatchClockUpdatePayload,
     MatchScoreEventPayload,
     MatchScoreEventResponse,
     OrganizerDashboardResponse,
+    OrganizerManagedTeamSchema,
     PaymentReviewPayload,
     PlayerCardReviewPayload,
     RollCallUpdatePayload,
+    SaveTournamentBracketPayload,
+    SaveTournamentSchedulePayload,
+    SetTeamCaptainPayload,
+    TeamRosterResponse,
+    TournamentBracketResponse,
+    TournamentDropdownItem,
+    TournamentEnrollmentsResponse,
+    TournamentFixturesResponse,
+    TournamentScheduleResponse,
     TournamentSetupData,
+    UniversityPlayersResponse,
+    UpdateFixtureMatchPayload,
     UpdateTournamentSetupPayload,
     VerificationDeskResponse,
 )
@@ -42,29 +76,44 @@ from Organizer.Schemas.organizerSchemas import (
 router = APIRouter(prefix="/organizer", tags=["organizer"])
 
 
+# ==========================================
+# 1. DASHBOARD & TOURNAMENT INFO CRUD
+# ==========================================
 @router.get(
     "/dashboard",
     response_model=OrganizerDashboardResponse,
     status_code=status.HTTP_200_OK,
     summary="Get organizer command center dashboard",
-    description="Returns all managed tournaments, fee collection telemetry, and pending reviews count.",
 )
 async def organizer_dashboard(
-    organizer_id: str = Depends(get_current_athlete_id),
+    organizer_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return get_dashboard(organizer_id, repo)
 
 
+@router.get(
+    "/tournaments",
+    response_model=List[TournamentDropdownItem],
+    status_code=status.HTTP_200_OK,
+    summary="List tournaments for selector dropdowns",
+)
+async def organizer_tournaments_list(
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return list_tournaments(repo)
+
+
 @router.post(
     "/tournaments",
+    response_model=TournamentSetupData,
     status_code=status.HTTP_201_CREATED,
-    summary="Create new tournament",
-    description="Initializes a new championship with sport rules and venue configuration.",
+    summary="Create new tournament with full Tournament Info",
 )
 async def create_new_tournament(
     payload: CreateTournamentPayload,
-    organizer_id: str = Depends(get_current_athlete_id),
+    organizer_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return create_tournament(organizer_id, payload, repo)
@@ -74,11 +123,17 @@ async def create_new_tournament(
     "/tournaments/{tournament_id}/setup",
     response_model=TournamentSetupData,
     status_code=status.HTTP_200_OK,
-    summary="Get tournament setup configuration",
-    description="Returns match duration, extra-time rules, brand sponsors, and fan services.",
+    summary="Get full Tournament Info",
+)
+@router.get(
+    "/tournaments/{tournament_id}/info",
+    response_model=TournamentSetupData,
+    status_code=status.HTTP_200_OK,
+    summary="Get full Tournament Info (alias)",
 )
 async def tournament_setup(
     tournament_id: str,
+    _staff_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return get_setup(tournament_id, repo)
@@ -88,15 +143,310 @@ async def tournament_setup(
     "/tournaments/{tournament_id}/setup",
     response_model=TournamentSetupData,
     status_code=status.HTTP_200_OK,
-    summary="Update tournament setup configuration",
-    description="Modifies match rules, presenting sponsor lineup, and fan amenities.",
+    summary="Update full Tournament Info",
+)
+@router.put(
+    "/tournaments/{tournament_id}/info",
+    response_model=TournamentSetupData,
+    status_code=status.HTTP_200_OK,
+    summary="Update full Tournament Info (alias)",
 )
 async def update_tournament_setup_endpoint(
     tournament_id: str,
     payload: UpdateTournamentSetupPayload,
+    _staff_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return update_setup(tournament_id, payload, repo)
+
+
+@router.delete(
+    "/tournaments/{tournament_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Delete (soft-delete) tournament",
+)
+async def delete_tournament_endpoint(
+    tournament_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return delete_tournament(tournament_id, repo)
+
+
+# ==========================================
+# 2. TOURNAMENTS STUDIO: BRACKET SETUP & SCHEDULE
+# ==========================================
+@router.get(
+    "/tournaments/{tournament_id}/bracket",
+    response_model=TournamentBracketResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get tournament bracket format, enrolled teams, and Round 1 placements",
+)
+async def get_tournament_bracket_endpoint(
+    tournament_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return get_bracket(tournament_id, repo)
+
+
+@router.put(
+    "/tournaments/{tournament_id}/bracket",
+    response_model=TournamentBracketResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Save tournament bracket format and Round 1 team placements",
+)
+async def save_tournament_bracket_endpoint(
+    tournament_id: str,
+    payload: SaveTournamentBracketPayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return save_bracket(tournament_id, payload, repo)
+
+
+@router.get(
+    "/tournaments/{tournament_id}/schedule",
+    response_model=TournamentScheduleResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get Tournament Organization match schedule and venues",
+)
+async def get_tournament_schedule_endpoint(
+    tournament_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return get_schedule(tournament_id, repo)
+
+
+@router.put(
+    "/tournaments/{tournament_id}/schedule",
+    response_model=TournamentScheduleResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Batch-save match dates, start/finish times, and venues",
+)
+async def save_tournament_schedule_endpoint(
+    tournament_id: str,
+    payload: SaveTournamentSchedulePayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return save_schedule(tournament_id, payload, repo)
+
+
+# ==========================================
+# 3. MANAGE TEAMS & SAME-UNIVERSITY ROSTERS
+# ==========================================
+@router.get(
+    "/teams",
+    response_model=List[OrganizerManagedTeamSchema],
+    status_code=status.HTTP_200_OK,
+    summary="List university teams (filterable by university, sport, search)",
+)
+async def list_organizer_teams_endpoint(
+    university: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    sport: Optional[str] = Query(default=None),
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return list_teams(university, search, sport, repo)
+
+
+@router.post(
+    "/teams",
+    response_model=OrganizerManagedTeamSchema,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new team scoped to a university",
+)
+async def create_organizer_team_endpoint(
+    payload: CreateOrganizerTeamPayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return create_team(payload, repo)
+
+
+@router.delete(
+    "/teams/{team_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Delete (soft-delete) a university team",
+)
+async def delete_organizer_team_endpoint(
+    team_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return delete_team(team_id, repo)
+
+
+@router.get(
+    "/teams/{team_id}/roster",
+    response_model=TeamRosterResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get active player roster for a team",
+)
+async def get_team_roster_endpoint(
+    team_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return get_team_roster(team_id, repo)
+
+
+@router.get(
+    "/players",
+    response_model=UniversityPlayersResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List eligible athletes belonging strictly to a specific university",
+)
+async def list_university_players_endpoint(
+    university: str = Query(..., description="University name or UUID"),
+    search: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=30, ge=1, le=100),
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return list_university_players(university, search, page, limit, repo)
+
+
+@router.post(
+    "/teams/{team_id}/players",
+    response_model=TeamRosterResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Add one or more same-university players to a team",
+)
+async def add_team_players_endpoint(
+    team_id: str,
+    payload: AddTeamPlayersPayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return add_team_players(team_id, payload, repo)
+
+
+@router.delete(
+    "/teams/{team_id}/players/{player_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Remove a player from a team's active roster",
+)
+async def remove_team_player_endpoint(
+    team_id: str,
+    player_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return remove_team_player(team_id, player_id, repo)
+
+
+@router.put(
+    "/teams/{team_id}/captain",
+    status_code=status.HTTP_200_OK,
+    summary="Designate an active roster member as Team Captain",
+)
+async def set_team_captain_endpoint(
+    team_id: str,
+    payload: SetTeamCaptainPayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return set_team_captain(team_id, payload, repo)
+
+
+# ==========================================
+# 4. TOURNAMENT ENROLLMENTS
+# ==========================================
+@router.get(
+    "/tournaments/{tournament_id}/enrollments",
+    response_model=TournamentEnrollmentsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get teams enrolled in a specific tournament",
+)
+async def get_tournament_enrollments_endpoint(
+    tournament_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return get_enrollments(tournament_id, repo)
+
+
+@router.post(
+    "/tournaments/{tournament_id}/enrollments",
+    response_model=TournamentEnrollmentsResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Enroll a university team into a tournament",
+)
+async def enroll_team_endpoint(
+    tournament_id: str,
+    payload: EnrollTeamPayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return enroll_team(tournament_id, payload, repo)
+
+
+@router.delete(
+    "/tournaments/{tournament_id}/enrollments/{team_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Unenroll a team from a tournament and clear its bracket slots",
+)
+async def unenroll_team_endpoint(
+    tournament_id: str,
+    team_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return unenroll_team(tournament_id, team_id, repo)
+
+
+# ==========================================
+# 5. FIXTURES CONTROL (SIMPLIFIED BRACKET CONTROL)
+# ==========================================
+@router.get(
+    "/tournaments/{tournament_id}/fixtures",
+    response_model=TournamentFixturesResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get full knockout bracket fixtures with scores, statuses, winners, and champion",
+)
+async def get_tournament_fixtures_endpoint(
+    tournament_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return get_fixtures(tournament_id, repo)
+
+
+@router.put(
+    "/matches/{match_id}",
+    response_model=TournamentFixturesResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update match score, declare winner (auto-advances next round), postpone, or cancel",
+)
+async def update_fixture_match_endpoint(
+    match_id: str,
+    payload: UpdateFixtureMatchPayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return update_fixture_match(match_id, payload, repo)
+
+
+# ==========================================
+# 6. REVIEW DESK
+# ==========================================
+@router.get(
+    "/review",
+    response_model=VerificationDeskResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get global verification desk queue (optionally filtered by tournament_id)",
+)
+async def global_verification_desk(
+    tournament_id: Optional[str] = Query(default=None),
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return get_verification_desk(tournament_id, repo)
 
 
 @router.get(
@@ -104,10 +454,10 @@ async def update_tournament_setup_endpoint(
     response_model=VerificationDeskResponse,
     status_code=status.HTTP_200_OK,
     summary="Get tournament verification desk review queue",
-    description="Lists pending team entry fee payments and athlete student ID cards.",
 )
 async def verification_desk(
     tournament_id: str,
+    _staff_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return get_verification_desk(tournament_id, repo)
@@ -117,40 +467,42 @@ async def verification_desk(
     "/payments/{payment_id}/review",
     status_code=status.HTTP_200_OK,
     summary="Review team entry fee payment",
-    description="Marks payment as paid or rejected with feedback reason.",
 )
 async def review_payment_endpoint(
     payment_id: str,
     payload: PaymentReviewPayload,
+    staff_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
-    return review_payment(payment_id, payload, repo)
+    return review_payment(payment_id, payload, staff_id, repo)
 
 
 @router.put(
     "/player-reviews/{review_id}/review",
     status_code=status.HTTP_200_OK,
-    summary="Review athlete identity card for tournament",
-    description="Approves or rejects athlete student badge for championship play.",
+    summary="Review athlete accreditation",
 )
 async def review_player_card_endpoint(
     review_id: str,
     payload: PlayerCardReviewPayload,
+    staff_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
-    return review_player_card(review_id, payload, repo)
+    return review_player_card(review_id, payload, staff_id, repo)
 
 
-# Match Day Controller Endpoints (Tier A Real-Time)
+# ==========================================
+# 7. LEGACY MATCH DAY ENDPOINTS (BACKWARD COMPATIBLE)
+# ==========================================
 @router.get(
     "/matches/{match_id}/live",
     response_model=LiveMatchControllerState,
     status_code=status.HTTP_200_OK,
-    summary="Get live match day controller state",
-    description="Real-time controller: rosters, pitch roll calls, stopwatch timer, and match events.",
+    summary="[Legacy] Get live match controller state",
 )
 async def live_match(
     match_id: str,
+    _staff_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return get_live_match(match_id, repo)
@@ -159,12 +511,12 @@ async def live_match(
 @router.put(
     "/matches/{match_id}/roll-call",
     status_code=status.HTTP_200_OK,
-    summary="Record pitch-side player roll call check-in",
-    description="Marks student athlete as present or no-show at the check-in desk.",
+    summary="[Legacy] Record pitch-side player roll call check-in",
 )
 async def roll_call(
     match_id: str,
     payload: RollCallUpdatePayload,
+    _staff_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return update_roll_call(match_id, payload, repo)
@@ -174,12 +526,12 @@ async def roll_call(
     "/matches/{match_id}/events",
     response_model=MatchScoreEventResponse,
     status_code=status.HTTP_200_OK,
-    summary="Log match score event",
-    description="Records goals, yellow cards, red cards, or substitutions and returns recalculated score.",
+    summary="[Legacy] Log match score event",
 )
 async def log_event(
     match_id: str,
     payload: MatchScoreEventPayload,
+    _staff_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return log_match_event(match_id, payload, repo)
@@ -188,12 +540,12 @@ async def log_event(
 @router.put(
     "/matches/{match_id}/clock",
     status_code=status.HTTP_200_OK,
-    summary="Control stopwatch clock and period",
-    description="Starts, pauses, resets the timer, or updates active period.",
+    summary="[Legacy] Control stopwatch clock and period",
 )
 async def control_clock(
     match_id: str,
     payload: MatchClockUpdatePayload,
+    _staff_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return update_match_clock(match_id, payload, repo)
@@ -202,12 +554,12 @@ async def control_clock(
 @router.post(
     "/matches/{match_id}/end",
     status_code=status.HTTP_200_OK,
-    summary="Conclude match",
-    description="Sets match status to Full-Time (Ended) and designates the winning team.",
+    summary="[Legacy] Conclude match",
 )
 async def end_match_endpoint(
     match_id: str,
     payload: EndMatchPayload,
+    _staff_id: str = Depends(require_staff_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return end_match(match_id, payload, repo)
