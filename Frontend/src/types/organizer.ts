@@ -28,6 +28,69 @@ export interface TournamentRules {
   summary: string
 }
 
+export interface TournamentTeamSlot {
+  id: string
+  name: string
+  university: string
+  code: string
+  color?: string
+  status?: "verified" | "pending"
+}
+
+export interface UniversityPlayerCandidate {
+  id: string
+  name: string
+  university: string
+  faculty: string
+  sport: "Football" | "Basketball" | "Padel" | "Track & Field"
+  position: string
+  jerseyNumber: number
+  studentAcademicId: string
+  avatarUrl: string
+  verificationStatus: "verified" | "pending"
+}
+
+export interface OrganizerManagedTeam {
+  id: string
+  name: string
+  code: string
+  university: string
+  sport: "Football" | "Basketball" | "Padel" | "Track & Field"
+  color: string
+  createdAt: string
+  captainPlayerId?: string
+  playerIds: string[]
+}
+
+export interface BracketMatchNode {
+  id: string
+  matchNumber: number
+  label: string
+  teamAId: string | null
+  teamBId: string | null
+}
+
+export interface MatchScheduleEntry {
+  matchId: string
+  stage: string
+  label: string
+  date: string
+  startTime: string
+  endTime: string
+  venue: string
+}
+
+export type FixtureMatchStatus = "scheduled" | "completed" | "postponed" | "cancelled"
+
+export interface FixtureMatchResult {
+  matchId: string
+  scoreA: number
+  scoreB: number
+  winnerSlot: "teamA" | "teamB" | null
+  status: FixtureMatchStatus
+  note?: string
+}
+
 export interface CommitteeTournament {
   id: string
   title: string
@@ -48,6 +111,11 @@ export interface CommitteeTournament {
   collectedFeesEgp: number
   totalExpectedFeesEgp: number
   pendingVerificationsCount: number
+  assignedTeams?: TournamentTeamSlot[]
+  bracketSize?: 4 | 8 | 16
+  bracketMatches?: BracketMatchNode[]
+  matchSchedules?: MatchScheduleEntry[]
+  fixtureResults?: Record<string, FixtureMatchResult>
 }
 
 // Verification Desk Types

@@ -4,36 +4,34 @@ import type {
   OrganizerFanService,
   OrganizerSponsor,
   TournamentStatus,
+  BracketMatchNode,
+  MatchScheduleEntry,
 } from "../../types/organizer"
+import TournamentBracketBuilder from "./components/TournamentBracketBuilder"
+import TournamentOrganizationView from "./components/TournamentOrganizationView"
+
+type StudioSection = "info" | "setup" | "organization"
 
 interface TournamentSetupViewProps {
   tournament: CommitteeTournament
   allTournaments?: CommitteeTournament[]
   onSelectTournament?: (id: string) => void
+  onCreateTournament?: (newTournament: CommitteeTournament) => void
   onSaveTournament: (updated: CommitteeTournament) => void
   onDeleteTournament?: (id: string) => void
   onBackToDashboard: () => void
 }
 
-const ALL_FAN_SERVICES: { id: string; icon: string; label: string }[] = [
-  { id: "fs-wifi", icon: "📶", label: "Free Stadium Wi-Fi" },
-  { id: "fs-food", icon: "🍔", label: "Campus Food Village" },
-  { id: "fs-stream", icon: "📺", label: "4K YouTube Live Stream" },
-  { id: "fs-medical", icon: "🩺", label: "Medical Paramedic Post" },
-  { id: "fs-water", icon: "💧", label: "Free Hydration Stations" },
-  { id: "fs-merch", icon: "👕", label: "Official Jersey Merch" },
-  { id: "fs-dj", icon: "🎧", label: "Pitch-Side DJ & Fan Announcer" },
-  { id: "fs-shuttle", icon: "🚌", label: "Campus Shuttle Bus" },
-]
-
 export default function TournamentSetupView({
   tournament,
   allTournaments,
   onSelectTournament,
+  onCreateTournament,
   onSaveTournament,
   onDeleteTournament,
   onBackToDashboard,
 }: TournamentSetupViewProps) {
+  const [isCreating, setIsCreating] = useState(false)
   const [title, setTitle] = useState(tournament.title)
   const [sport, setSport] = useState(tournament.sport)
   const [status, setStatus] = useState<TournamentStatus>(tournament.status)
@@ -47,14 +45,13 @@ export default function TournamentSetupView({
   const [paymentInstructions, setPaymentInstructions] = useState(tournament.paymentInstructions)
 
   // Rules
-  const [duration, setDuration] = useState(tournament.rules.matchDurationMinutes)
-  const [extraTime, setExtraTime] = useState(tournament.rules.extraTimeEnabled)
-  const [penalties, setPenalties] = useState(tournament.rules.penaltyShootoutEnabled)
-  const [maxSubs, setMaxSubs] = useState(tournament.rules.maxSubstitutes)
   const [rulesSummary, setRulesSummary] = useState(tournament.rules.summary)
 
-  // Fan Services
-  const [fanServices, setFanServices] = useState<OrganizerFanService[]>(tournament.fanServices)
+  // Fan Services (plain text list, no icons)
+  const [fanServices, setFanServices] = useState<OrganizerFanService[]>(
+    tournament.fanServices.filter((s) => s.enabled !== false),
+  )
+  const [newFanServiceText, setNewFanServiceText] = useState("")
 
   // Sponsors
   const [sponsors, setSponsors] = useState<OrganizerSponsor[]>(tournament.sponsors)
@@ -62,11 +59,13 @@ export default function TournamentSetupView({
   const [newSponsorTier, setNewSponsorTier] = useState<"Title" | "Presenting" | "Official Partner" | "Supporter">("Official Partner")
   const [newSponsorTagline, setNewSponsorTagline] = useState("")
 
+  const [activeSection, setActiveSection] = useState<StudioSection>("info")
   const [savedSuccess, setSavedSuccess] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
 
-  // Keep state synchronized whenever active tournament changes
+  // Keep state synchronized whenever active tournament changes (when not in create mode)
   useEffect(() => {
+    if (isCreating) return
     setTitle(tournament.title)
     setSport(tournament.sport)
     setStatus(tournament.status)
@@ -78,23 +77,54 @@ export default function TournamentSetupView({
     setMaxTeams(tournament.maxTeams)
     setEntryFeeEgp(tournament.entryFeeEgp)
     setPaymentInstructions(tournament.paymentInstructions)
-    setDuration(tournament.rules.matchDurationMinutes)
-    setExtraTime(tournament.rules.extraTimeEnabled)
-    setPenalties(tournament.rules.penaltyShootoutEnabled)
-    setMaxSubs(tournament.rules.maxSubstitutes)
     setRulesSummary(tournament.rules.summary)
-    setFanServices(tournament.fanServices)
+    setFanServices(tournament.fanServices.filter((s) => s.enabled !== false))
     setSponsors(tournament.sponsors)
-  }, [tournament])
+  }, [tournament, isCreating])
 
-  function toggleFanService(serviceItem: { id: string; icon: string; label: string }) {
-    setFanServices((prev) => {
-      const existing = prev.find((s) => s.id === serviceItem.id)
-      if (existing) {
-        return prev.map((s) => (s.id === serviceItem.id ? { ...s, enabled: !s.enabled } : s))
-      }
-      return [...prev, { ...serviceItem, enabled: true }]
-    })
+  function handleStartCreateNew() {
+    setIsCreating(true)
+    setActiveSection("info")
+    setTitle("")
+    setSport("Football")
+    setStatus("upcoming")
+    setLeague("")
+    setVenue("")
+    setPitchName("")
+    setStartDate("")
+    setEndDate("")
+    setMaxTeams(8)
+    setEntryFeeEgp(2500)
+    setPaymentInstructions("")
+    setRulesSummary("")
+    setFanServices([])
+    setNewFanServiceText("")
+    setSponsors([])
+    setNewSponsorName("")
+    setNewSponsorTagline("")
+    setSavedSuccess(false)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  function handleCancelCreate() {
+    setIsCreating(false)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  function handleAddFanService() {
+    if (!newFanServiceText.trim()) return
+    const nextService: OrganizerFanService = {
+      id: `fs-${Date.now()}`,
+      icon: "",
+      label: newFanServiceText.trim(),
+      enabled: true,
+    }
+    setFanServices((prev) => [...prev, nextService])
+    setNewFanServiceText("")
+  }
+
+  function handleRemoveFanService(id: string) {
+    setFanServices((prev) => prev.filter((s) => s.id !== id))
   }
 
   function handleAddSponsor(e: React.FormEvent) {
@@ -120,6 +150,45 @@ export default function TournamentSetupView({
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
+
+    if (isCreating && onCreateTournament) {
+      const created: CommitteeTournament = {
+        id: `tourn-${Date.now()}`,
+        title: title.trim(),
+        sport,
+        status,
+        universityLeague: league.trim() || "Egyptian Inter-University League",
+        venue: venue.trim(),
+        pitchName: pitchName.trim() || "Main Pitch",
+        startDate: startDate.trim() || "TBD",
+        endDate: endDate.trim() || "TBD",
+        maxTeams: Number(maxTeams) || 8,
+        enrolledTeamsCount: 0,
+        entryFeeEgp: Number(entryFeeEgp) || 0,
+        paymentInstructions: paymentInstructions.trim(),
+        rules: {
+          matchDurationMinutes: 90,
+          extraTimeEnabled: false,
+          penaltyShootoutEnabled: false,
+          maxSubstitutes: 5,
+          summary: rulesSummary.trim(),
+        },
+        fanServices,
+        sponsors,
+        collectedFeesEgp: 0,
+        totalExpectedFeesEgp: (Number(maxTeams) || 8) * (Number(entryFeeEgp) || 0),
+        pendingVerificationsCount: 0,
+        assignedTeams: [],
+        bracketSize: Number(maxTeams) <= 4 ? 4 : Number(maxTeams) <= 8 ? 8 : 16,
+      }
+      onCreateTournament(created)
+      setIsCreating(false)
+      setSavedSuccess(true)
+      setTimeout(() => setSavedSuccess(false), 3000)
+      window.scrollTo({ top: 0, behavior: "smooth" })
+      return
+    }
+
     const updated: CommitteeTournament = {
       ...tournament,
       title: title.trim(),
@@ -134,10 +203,7 @@ export default function TournamentSetupView({
       entryFeeEgp: Number(entryFeeEgp),
       paymentInstructions,
       rules: {
-        matchDurationMinutes: Number(duration),
-        extraTimeEnabled: extraTime,
-        penaltyShootoutEnabled: penalties,
-        maxSubstitutes: Number(maxSubs),
+        ...tournament.rules,
         summary: rulesSummary,
       },
       fanServices,
@@ -150,53 +216,190 @@ export default function TournamentSetupView({
     setTimeout(() => setSavedSuccess(false), 3000)
   }
 
+  function handleSaveBracketSchema(
+    bracketSize: 4 | 8 | 16,
+    bracketMatches: BracketMatchNode[],
+  ) {
+    onSaveTournament({
+      ...tournament,
+      bracketSize,
+      bracketMatches,
+    })
+  }
+
+  function handleSaveMatchSchedules(matchSchedules: MatchScheduleEntry[]) {
+    onSaveTournament({
+      ...tournament,
+      matchSchedules,
+    })
+  }
+
   return (
-    <div className="space-y-6 sm:space-y-8 max-w-4xl mx-auto">
-      {/* Top Header Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#1F1F24] pb-5">
-        <div>
-          <button
-            type="button"
-            onClick={onBackToDashboard}
-            className="flex items-center gap-1.5 font-mono text-xs text-[#8E8E93] hover:text-[#A60E13] transition cursor-pointer mb-1"
-          >
-            ← Back to Organizer Dashboard
-          </button>
-          <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#A60E13]">
-            Tournament Setup &amp; Rules Engine
-          </span>
-          <h1 className="mt-1 font-sans font-bold text-2xl sm:text-3xl text-white">
-            {tournament.title}
-          </h1>
-        </div>
+    <div className="space-y-6 sm:space-y-7 max-w-7xl mx-auto">
+      {/* ---------------- TOP HEADER & TOURNAMENT SELECTOR FILTER ---------------- */}
+      <div className="space-y-4 border-b border-[#1F1F24] pb-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <button
+              type="button"
+              onClick={onBackToDashboard}
+              className="flex items-center gap-1.5 font-mono text-xs text-[#8E8E93] hover:text-[#A60E13] transition cursor-pointer mb-1"
+            >
+              ← Back to Organizers Dashboard
+            </button>
+            <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#A60E13]">
+              Tournaments Studio
+            </span>
+            <h1 className="mt-1 font-sans font-bold text-2xl sm:text-3xl text-white">
+              {isCreating ? "Create New Tournament" : tournament.title}
+            </h1>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {allTournaments && allTournaments.length > 1 && onSelectTournament && (
-            <div className="flex items-center gap-1.5 rounded-xl border border-[#1F1F24] bg-[#0A0A0A] px-3 py-1.5 font-mono text-xs text-[#8E8E93]">
-              <span>Switch:</span>
-              <select
-                value={tournament.id}
-                onChange={(e) => onSelectTournament(e.target.value)}
-                className="bg-transparent text-white font-sans text-xs focus:outline-none cursor-pointer"
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
+            {savedSuccess && (
+              <div className="rounded-xl border border-emerald-500/50 bg-emerald-950/40 px-3.5 py-2 font-mono text-xs text-emerald-400">
+                ✓ Saved!
+              </div>
+            )}
+
+            {isCreating ? (
+              <button
+                type="button"
+                onClick={handleCancelCreate}
+                className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#1F1F24] bg-[#1C1C1E] px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider text-[#8E8E93] hover:text-white transition cursor-pointer"
               >
-                {allTournaments.map((t) => (
-                  <option key={t.id} value={t.id} className="bg-black text-white">
-                    {t.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {savedSuccess && (
-            <div className="rounded-xl border border-emerald-500/50 bg-emerald-950/40 px-3.5 py-1.5 font-mono text-xs text-emerald-400">
-              ✓ Saved!
-            </div>
-          )}
+                ✕ Cancel Creation
+              </button>
+            ) : (
+              onCreateTournament && (
+                <button
+                  type="button"
+                  onClick={handleStartCreateNew}
+                  className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-5 py-2 font-mono text-xs font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer active:scale-95 shadow-md shadow-[#A60E13]/30"
+                >
+                  <span>+ Create New Tournament</span>
+                </button>
+              )
+            )}
+          </div>
         </div>
+
+        {/* Tournament Filter Bar & Section Switcher (hidden while creating a new tournament) */}
+        {!isCreating && (
+          <>
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-2xl border border-[#1F1F24] bg-[#0A0A0A] p-3.5 sm:p-4">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+                <label
+                  htmlFor="studio-tournament-select"
+                  className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#8E8E93] shrink-0"
+                >
+                  Select Tournament:
+                </label>
+                <select
+                  id="studio-tournament-select"
+                  value={tournament.id}
+                  onChange={(e) => onSelectTournament?.(e.target.value)}
+                  className="flex-1 max-w-xl rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2 text-xs sm:text-sm font-sans font-semibold text-white focus:border-[#A60E13] focus:outline-none cursor-pointer"
+                >
+                  {(allTournaments && allTournaments.length > 0 ? allTournaments : [tournament]).map((t) => (
+                    <option key={t.id} value={t.id} className="bg-black text-white">
+                      {t.title} ({t.sport} · {t.status.toUpperCase()})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                <span className="rounded-lg border border-[#1F1F24] bg-[#000000] px-2.5 py-1 text-white">
+                  {tournament.sport}
+                </span>
+                <span
+                  className={`rounded-lg border px-2.5 py-1 font-bold uppercase ${
+                    tournament.status === "live"
+                      ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-400"
+                      : tournament.status === "upcoming"
+                        ? "border-white/15 bg-[#1C1C1E] text-white"
+                        : "border-[#A60E13]/40 bg-[#A60E13]/15 text-[#A60E13]"
+                  }`}
+                >
+                  {tournament.status}
+                </span>
+                <span className="rounded-lg border border-[#1F1F24] bg-[#000000] px-2.5 py-1 text-[#8E8E93]">
+                  {(tournament.assignedTeams?.length ?? tournament.enrolledTeamsCount)} / {tournament.maxTeams} Teams
+                </span>
+              </div>
+            </div>
+
+            {/* Three Studio Sections Switcher */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setActiveSection("info")}
+                className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+                  activeSection === "info"
+                    ? "border-[#A60E13] bg-[#A60E13] text-white shadow-md shadow-[#A60E13]/30"
+                    : "border-[#1F1F24] bg-[#0A0A0A] text-[#8E8E93] hover:border-white/30 hover:text-white"
+                }`}
+              >
+                <span>📋</span>
+                <span>Tournament Info</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection("setup")}
+                className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+                  activeSection === "setup"
+                    ? "border-[#A60E13] bg-[#A60E13] text-white shadow-md shadow-[#A60E13]/30"
+                    : "border-[#1F1F24] bg-[#0A0A0A] text-[#8E8E93] hover:border-white/30 hover:text-white"
+                }`}
+              >
+                <span>🏆</span>
+                <span>Tournament Setup</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection("organization")}
+                className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+                  activeSection === "organization"
+                    ? "border-[#A60E13] bg-[#A60E13] text-white shadow-md shadow-[#A60E13]/30"
+                    : "border-[#1F1F24] bg-[#0A0A0A] text-[#8E8E93] hover:border-white/30 hover:text-white"
+                }`}
+              >
+                <span>📅</span>
+                <span>Tournament Organization</span>
+              </button>
+            </div>
+          </>
+        )}
+
+        {isCreating && (
+          <div className="rounded-2xl border border-[#A60E13]/50 bg-[#A60E13]/10 p-4 text-xs font-mono text-white">
+            Fill in all tournament details below (identity, rules, fees, fan services, and sponsors), then click <strong>Create Tournament</strong>.
+          </div>
+        )}
       </div>
 
-      <form onSubmit={handleSave} className="space-y-8">
+      {/* ---------------- SECTION B: TOURNAMENT SETUP (DRAG & DROP BRACKET SCHEMA) ---------------- */}
+      {activeSection === "setup" && (
+        <TournamentBracketBuilder
+          tournament={tournament}
+          onSaveSchema={handleSaveBracketSchema}
+        />
+      )}
+
+      {/* ---------------- SECTION C: TOURNAMENT ORGANIZATION (MATCH SCHEDULE & VENUES) ---------------- */}
+      {activeSection === "organization" && (
+        <TournamentOrganizationView
+          tournament={tournament}
+          onSaveSchedule={handleSaveMatchSchedules}
+        />
+      )}
+
+      {/* ---------------- SECTION A: TOURNAMENT INFO ---------------- */}
+      {activeSection === "info" && (
+      <form onSubmit={handleSave} className="space-y-8 max-w-4xl">
         {/* ---------------- 1. BASIC TOURNAMENT CONFIGURATION ---------------- */}
         <section className="rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 space-y-4 shadow-xl">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#1F1F24] pb-3">
@@ -304,6 +507,32 @@ export default function TournamentSetupView({
 
             <div>
               <label className="block font-mono text-[10px] uppercase text-[#8E8E93] mb-1">
+                Start Date
+              </label>
+              <input
+                type="text"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                placeholder="e.g. Oct 5, 2026"
+                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2.5 text-sm text-white focus:border-[#A60E13] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block font-mono text-[10px] uppercase text-[#8E8E93] mb-1">
+                End Date
+              </label>
+              <input
+                type="text"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                placeholder="e.g. Oct 24, 2026"
+                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2.5 text-sm text-white focus:border-[#A60E13] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block font-mono text-[10px] uppercase text-[#8E8E93] mb-1">
                 Host Stadium / Campus Venue *
               </label>
               <input
@@ -329,73 +558,22 @@ export default function TournamentSetupView({
           </div>
         </section>
 
-        {/* ---------------- 2. RULES & MATCH DURATION ---------------- */}
+        {/* ---------------- 2. MATCH RULES & REGULATIONS ---------------- */}
         <section className="rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 space-y-4 shadow-xl">
           <h2 className="font-sans font-bold text-lg text-white border-b border-[#1F1F24] pb-3">
             2. Match Rules &amp; Regulations
           </h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-            <div>
-              <label className="block font-mono text-[10px] uppercase text-[#8E8E93] mb-1">
-                Match Duration (Minutes)
-              </label>
-              <input
-                type="number"
-                min="10"
-                max="180"
-                value={duration}
-                onChange={(e) => setDuration(Number(e.target.value))}
-                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2.5 text-sm text-white focus:border-[#A60E13] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block font-mono text-[10px] uppercase text-[#8E8E93] mb-1">
-                Max Allowed Substitutes
-              </label>
-              <input
-                type="number"
-                min="0"
-                max="12"
-                value={maxSubs}
-                onChange={(e) => setMaxSubs(Number(e.target.value))}
-                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2.5 text-sm text-white focus:border-[#A60E13] focus:outline-none"
-              />
-            </div>
-
-            <div className="flex flex-col justify-end gap-2 pt-2">
-              <label className="flex items-center gap-2 cursor-pointer font-mono text-xs text-white">
-                <input
-                  type="checkbox"
-                  checked={extraTime}
-                  onChange={(e) => setExtraTime(e.target.checked)}
-                  className="rounded border-[#1F1F24] accent-[#A60E13]"
-                />
-                <span>Extra Time Enabled</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer font-mono text-xs text-white">
-                <input
-                  type="checkbox"
-                  checked={penalties}
-                  onChange={(e) => setPenalties(e.target.checked)}
-                  className="rounded border-[#1F1F24] accent-[#A60E13]"
-                />
-                <span>Penalty Shootout Enabled</span>
-              </label>
-            </div>
-          </div>
 
           <div>
             <label className="block font-mono text-[10px] uppercase text-[#8E8E93] mb-1">
               Rules Summary (Displayed to Teams &amp; Captains)
             </label>
             <textarea
-              rows={3}
+              rows={4}
               value={rulesSummary}
               onChange={(e) => setRulesSummary(e.target.value)}
-              className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2.5 text-xs text-white focus:border-[#A60E13] focus:outline-none"
+              placeholder="Detail official tournament rules, eligibility requirements, and match regulations..."
+              className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2.5 text-xs text-white placeholder-[#71717A] focus:border-[#A60E13] focus:outline-none"
             />
           </div>
         </section>
@@ -435,37 +613,67 @@ export default function TournamentSetupView({
           </div>
         </section>
 
-        {/* ---------------- 4. FAN SERVICES BUILDER ---------------- */}
+        {/* ---------------- 4. FAN SERVICES & PITCH-SIDE AMENITIES (TEXT LIST) ---------------- */}
         <section className="rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 space-y-4 shadow-xl">
           <h2 className="font-sans font-bold text-lg text-white border-b border-[#1F1F24] pb-3">
             4. Fan Services &amp; Pitch-Side Amenities
           </h2>
           <p className="text-xs text-[#8E8E93]">
-            Toggle spectator services visible on the tournament showcase card.
+            Add spectator services and pitch-side amenities as text entries for this tournament.
           </p>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {ALL_FAN_SERVICES.map((item) => {
-              const isEnabled = fanServices.some((s) => s.id === item.id && s.enabled)
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => toggleFanService(item)}
-                  className={`flex flex-col items-center justify-center p-3.5 rounded-2xl border text-center transition cursor-pointer active:scale-95 ${
-                    isEnabled
-                      ? "border-emerald-500/60 bg-emerald-950/20 text-white shadow-md shadow-emerald-950/40"
-                      : "border-[#1F1F24] bg-[#000000] text-[#8E8E93] hover:border-white/30"
-                  }`}
+          {/* Existing Services List */}
+          <div className="space-y-2.5">
+            {fanServices.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#1F1F24] bg-[#000000] p-4 text-center font-mono text-xs text-[#8E8E93]">
+                No fan services added yet.
+              </div>
+            ) : (
+              fanServices.map((service) => (
+                <div
+                  key={service.id}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-xs"
                 >
-                  <span className="text-2xl mb-1">{item.icon}</span>
-                  <span className="font-mono text-xs font-bold">{item.label}</span>
-                  <span className="font-mono text-[9px] mt-1 text-emerald-400">
-                    {isEnabled ? "✓ Enabled" : "Disabled"}
-                  </span>
-                </button>
-              )
-            })}
+                  <span className="font-sans text-sm text-white">{service.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveFanService(service.id)}
+                    className="rounded-lg border border-[#1F1F24] bg-[#1C1C1E] px-2.5 py-1 font-mono text-[11px] text-[#8E8E93] hover:text-[#A60E13] transition cursor-pointer shrink-0"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Add Service Text Input */}
+          <div className="pt-3 border-t border-[#1F1F24]">
+            <span className="font-mono text-xs font-bold uppercase text-[#8E8E93] block mb-2">
+              Add Fan Service
+            </span>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                placeholder="e.g. Free Stadium Wi-Fi, Campus Food Village, Shuttle Bus..."
+                value={newFanServiceText}
+                onChange={(e) => setNewFanServiceText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault()
+                    handleAddFanService()
+                  }
+                }}
+                className="flex-1 rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2.5 text-xs text-white placeholder-[#71717A] focus:border-[#A60E13] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleAddFanService}
+                className="rounded-xl border border-[#1F1F24] bg-[#1C1C1E] px-5 py-2.5 font-mono text-xs font-bold text-white hover:border-[#A60E13] hover:text-[#A60E13] transition cursor-pointer shrink-0"
+              >
+                + Add Service
+              </button>
+            </div>
           </div>
         </section>
 
@@ -476,66 +684,84 @@ export default function TournamentSetupView({
           </h2>
 
           <div className="space-y-3">
-            {sponsors.map((sp) => (
-              <div
-                key={sp.id}
-                className="flex items-center justify-between rounded-2xl border border-[#1F1F24] bg-[#000000] p-3.5 text-xs"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-white/20 bg-[#1C1C1E] flex items-center justify-center font-mono font-bold text-xs">
-                    {sp.name.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-white">{sp.name}</span>
-                      <span className="rounded bg-[#A60E13]/20 border border-[#A60E13]/50 px-1.5 py-0.2 font-mono text-[9px] text-[#A60E13]">
-                        {sp.tier}
-                      </span>
-                    </div>
-                    {sp.tagline && <p className="font-mono text-[10px] text-[#8E8E93]">{sp.tagline}</p>}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleRemoveSponsor(sp.id)}
-                  className="rounded-lg border border-[#1F1F24] bg-[#1C1C1E] px-2.5 py-1 font-mono text-[11px] text-[#8E8E93] hover:text-[#A60E13] transition"
-                >
-                  Remove
-                </button>
+            {sponsors.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#1F1F24] bg-[#000000] p-4 text-center font-mono text-xs text-[#8E8E93]">
+                No sponsors added yet.
               </div>
-            ))}
+            ) : (
+              sponsors.map((sp) => (
+                <div
+                  key={sp.id}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-[#1F1F24] bg-[#000000] p-3.5 text-xs"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-white/20 bg-[#1C1C1E] flex items-center justify-center font-mono font-bold text-xs">
+                      {sp.name.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-white">{sp.name}</span>
+                        <span className="rounded bg-[#A60E13]/20 border border-[#A60E13]/50 px-1.5 py-0.2 font-mono text-[9px] text-[#A60E13]">
+                          {sp.tier}
+                        </span>
+                      </div>
+                      {sp.tagline && (
+                        <p className="mt-0.5 font-sans text-xs text-[#8E8E93]">{sp.tagline}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveSponsor(sp.id)}
+                    className="rounded-lg border border-[#1F1F24] bg-[#1C1C1E] px-2.5 py-1 font-mono text-[11px] text-[#8E8E93] hover:text-[#A60E13] transition cursor-pointer shrink-0"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))
+            )}
           </div>
 
           {/* Add Sponsor Inline Form */}
-          <div className="pt-3 border-t border-[#1F1F24]">
-            <span className="font-mono text-xs font-bold uppercase text-[#8E8E93] block mb-2">
+          <div className="pt-3 border-t border-[#1F1F24] space-y-2.5">
+            <span className="font-mono text-xs font-bold uppercase text-[#8E8E93] block">
               Add New Sponsor / Partner
             </span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <input
                 type="text"
                 placeholder="Partner Name (e.g. Red Bull)"
                 value={newSponsorName}
                 onChange={(e) => setNewSponsorName(e.target.value)}
-                className="rounded-xl border border-[#1F1F24] bg-[#000000] px-3 py-2 text-xs text-white focus:border-[#A60E13] focus:outline-none"
+                className="rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2.5 text-xs text-white placeholder-[#71717A] focus:border-[#A60E13] focus:outline-none"
               />
 
               <select
                 value={newSponsorTier}
                 onChange={(e) => setNewSponsorTier(e.target.value as any)}
-                className="rounded-xl border border-[#1F1F24] bg-[#000000] px-3 py-2 text-xs text-white focus:border-[#A60E13] focus:outline-none"
+                className="rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2.5 text-xs text-white focus:border-[#A60E13] focus:outline-none"
               >
                 <option value="Title">Title Sponsor</option>
                 <option value="Presenting">Presenting Partner</option>
                 <option value="Official Partner">Official Partner</option>
                 <option value="Supporter">Supporter</option>
               </select>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                placeholder="Short description of what the sponsor provides (e.g. Official energy drinks & hydration stations)"
+                value={newSponsorTagline}
+                onChange={(e) => setNewSponsorTagline(e.target.value)}
+                className="flex-1 rounded-xl border border-[#1F1F24] bg-[#000000] px-3.5 py-2.5 text-xs text-white placeholder-[#71717A] focus:border-[#A60E13] focus:outline-none"
+              />
 
               <button
                 type="button"
                 onClick={handleAddSponsor}
-                className="rounded-xl border border-[#1F1F24] bg-[#1C1C1E] px-4 py-2 font-mono text-xs font-bold text-white hover:border-[#A60E13] hover:text-[#A60E13] transition cursor-pointer"
+                className="rounded-xl border border-[#1F1F24] bg-[#1C1C1E] px-5 py-2.5 font-mono text-xs font-bold text-white hover:border-[#A60E13] hover:text-[#A60E13] transition cursor-pointer shrink-0"
               >
                 + Add Sponsor
               </button>
@@ -544,7 +770,7 @@ export default function TournamentSetupView({
         </section>
 
         {/* ---------------- 6. DANGER ZONE: TOURNAMENT DELETION ---------------- */}
-        {onDeleteTournament && (
+        {!isCreating && onDeleteTournament && (
           <section className="rounded-3xl border border-[#A60E13]/30 bg-[#0A0A0A] p-5 sm:p-7 space-y-3">
             <h2 className="font-sans font-bold text-sm text-[#A60E13] uppercase tracking-wider">
               Danger Zone
@@ -564,11 +790,11 @@ export default function TournamentSetupView({
           </section>
         )}
 
-        {/* Save Button */}
+        {/* Save / Create Button */}
         <div className="flex items-center justify-end gap-3 pt-3">
           <button
             type="button"
-            onClick={onBackToDashboard}
+            onClick={isCreating ? handleCancelCreate : onBackToDashboard}
             className="rounded-xl border border-[#1F1F24] bg-[#1C1C1E] px-5 py-3 font-mono text-xs font-bold uppercase tracking-wider text-[#8E8E93] hover:text-white transition cursor-pointer"
           >
             Cancel
@@ -578,10 +804,11 @@ export default function TournamentSetupView({
             type="submit"
             className="min-h-[48px] rounded-xl bg-[#A60E13] px-8 py-3 font-mono text-xs font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer active:scale-95 shadow-lg shadow-[#A60E13]/30"
           >
-            Save All Tournament Changes
+            {isCreating ? "Create Tournament" : "Save All Tournament Changes"}
           </button>
         </div>
       </form>
+      )}
 
       {/* Delete Confirmation Modal */}
       {showDeleteModal && onDeleteTournament && (
