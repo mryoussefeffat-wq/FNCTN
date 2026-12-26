@@ -5,6 +5,7 @@
 
 import { apiClient } from "./apiClient"
 import type { LandingShowcaseResponse } from "../types/api"
+import { STATIC_ASSETS } from "../data/staticAssets"
 
 const MOCK_LANDING_SHOWCASE: LandingShowcaseResponse = {
   featuredTournaments: [
@@ -17,7 +18,7 @@ const MOCK_LANDING_SHOWCASE: LandingShowcaseResponse = {
       endDate: "2026-10-28T21:00:00Z",
       venue: "Cairo University Stadium",
       city: "Giza",
-      coverImageUrl: "https://images.unsplash.com/photo-1508098682722-e99c43a406b2",
+      coverImageUrl: STATIC_ASSETS.tournamentFootball,
       teamsCount: 16,
       sponsor: {
         name: "Red Bull Egypt",
@@ -39,7 +40,7 @@ const MOCK_LANDING_SHOWCASE: LandingShowcaseResponse = {
       endDate: "2026-11-08T22:00:00Z",
       venue: "New Cairo Athletic Club",
       city: "New Cairo",
-      coverImageUrl: "https://images.unsplash.com/photo-1554068865-24cecd4e34b8",
+      coverImageUrl: STATIC_ASSETS.tournamentPadel,
       teamsCount: 32,
       sponsor: {
         name: "Vodafone Egypt",
@@ -60,7 +61,7 @@ const MOCK_LANDING_SHOWCASE: LandingShowcaseResponse = {
       endDate: "2025-12-22T20:00:00Z",
       venue: "AUC Sports Center Arena",
       city: "New Cairo",
-      coverImageUrl: "https://images.unsplash.com/photo-1546519638-68e109498ffc",
+      coverImageUrl: STATIC_ASSETS.tournamentBasketball,
       teamsCount: 12,
       sponsor: {
         name: "Nike Sports",

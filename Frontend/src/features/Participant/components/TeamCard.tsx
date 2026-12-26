@@ -1,6 +1,7 @@
 import { useState } from "react"
 import type { ParticipantTeam, TeamMember } from "../../../types/participant"
-import { STANDARD_ATHLETE_AVATAR, STANDARD_TEAM_LOGO } from "../../../utils/constants"
+import { STANDARD_TEAM_LOGO } from "../../../utils/constants"
+import { STATIC_ASSETS } from "../../../data/staticAssets"
 
 interface TeamCardProps {
   team: ParticipantTeam
@@ -214,12 +215,9 @@ export default function TeamCard({
                 <div className="flex items-center gap-3">
                   <div className="relative">
                     <img
-                      src={player.avatarUrl || STANDARD_ATHLETE_AVATAR}
+                      src={STATIC_ASSETS.athleteAvatar}
                       alt={player.name}
-                      className="h-9 w-9 rounded-xl object-cover border border-white/10"
-                      onError={(e) => {
-                        e.currentTarget.src = STANDARD_ATHLETE_AVATAR
-                      }}
+                      className="h-9 w-9 rounded-full object-cover border border-[#A60E13]/50 ring-1 ring-[#1F1F24] bg-[#0B0B0D]"
                     />
                     <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#A60E13] text-[8px] font-black text-white">
                       #{player.jerseyNumber}

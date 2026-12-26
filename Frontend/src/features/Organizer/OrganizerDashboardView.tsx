@@ -3,11 +3,16 @@ import type { CommitteeTournament } from "../../types/organizer"
 
 interface OrganizerDashboardViewProps {
   tournaments: CommitteeTournament[]
+  distinctUniversitiesCount?: number
   pendingIdCount: number
   pendingFeeCount: number
+  loading?: boolean
+  error?: string | null
+  onRetry?: () => void
   onOpenPitchController: (tournamentId: string) => void
   onOpenReviewDesk: (tournamentId: string) => void
   onOpenSetup: (tournamentId: string) => void
+  onOpenStudioCreate?: () => void
   onDeleteTournament?: (tournamentId: string) => void
 }
 
@@ -15,11 +20,16 @@ type FilterTab = "all" | "live" | "upcoming" | "completed"
 
 export default function OrganizerDashboardView({
   tournaments,
+  distinctUniversitiesCount = 0,
   pendingIdCount,
   pendingFeeCount,
+  loading = false,
+  error = null,
+  onRetry,
   onOpenPitchController,
   onOpenReviewDesk,
   onOpenSetup,
+  onOpenStudioCreate,
   onDeleteTournament,
 }: OrganizerDashboardViewProps) {
   const [filter, setFilter] = useState<FilterTab>("all")
@@ -50,6 +60,22 @@ export default function OrganizerDashboardView({
         </div>
       </div>
 
+      {/* Error Banner */}
+      {error && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#A60E13]/60 bg-[#A60E13]/15 px-4 py-3 font-mono text-xs text-[#FF6B70]">
+          <span>⚠️ {error}</span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="rounded-lg border border-[#A60E13] px-3 py-1 text-white hover:bg-[#A60E13] transition cursor-pointer"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
       {/* ---------------- 2. COMMITTEE KEY PERFORMANCE CARDS ---------------- */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Metric 1 */}
@@ -73,7 +99,9 @@ export default function OrganizerDashboardView({
           <p className="mt-2 font-mono text-2xl sm:text-3xl font-black text-white">
             {totalEnrolledTeams}
           </p>
-          <span className="font-mono text-[11px] text-[#8E8E93]">Across 16 Universities</span>
+          <span className="font-mono text-[11px] text-[#8E8E93]">
+            Across {distinctUniversitiesCount} Universities
+          </span>
         </div>
 
         {/* Metric 3: Pending Verifications */}
@@ -164,6 +192,27 @@ export default function OrganizerDashboardView({
 
         {/* Tournament Cards Grid */}
         <div className="grid grid-cols-1 gap-4 sm:gap-6">
+          {loading && tournaments.length === 0 ? (
+            <div className="rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-12 text-center font-mono text-xs text-[#8E8E93]">
+              Loading tournaments from server...
+            </div>
+          ) : filteredTournaments.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-[#1F1F24] bg-[#0A0A0A] p-10 text-center space-y-3">
+              <p className="font-sans text-base font-bold text-white">No tournaments found</p>
+              <p className="font-mono text-xs text-[#8E8E93]">
+                Head to Tournaments Studio to create your first collegiate tournament.
+              </p>
+              {onOpenStudioCreate && (
+                <button
+                  type="button"
+                  onClick={onOpenStudioCreate}
+                  className="rounded-xl bg-[#A60E13] px-5 py-2.5 font-mono text-xs font-bold uppercase text-white hover:bg-[#BF1218] transition cursor-pointer"
+                >
+                  Open Tournaments Studio →
+                </button>
+              )}
+            </div>
+          ) : null}
           {filteredTournaments.map((t) => (
             <div
               key={t.id}

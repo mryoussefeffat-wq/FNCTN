@@ -6,7 +6,7 @@ import type {
   ParticipantAlert,
 } from "../../types/participant"
 import AthletePassModal from "./components/AthletePassModal"
-import { STANDARD_ATHLETE_AVATAR } from "../../utils/constants"
+import { STATIC_ASSETS } from "../../data/staticAssets"
 
 interface PlayerDashboardProps {
   athlete: AthleteProfile
@@ -71,11 +71,11 @@ export default function PlayerDashboard({
           <div className="flex items-center gap-3.5 sm:gap-4">
             <div className="relative shrink-0">
               <img
-                src={STANDARD_ATHLETE_AVATAR}
+                src={STATIC_ASSETS.athleteAvatar}
                 alt={`${athlete.firstName} ${athlete.lastName}`}
-                className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl object-cover border-2 border-white/20 shadow-xl"
+                className="h-16 w-16 sm:h-20 sm:w-20 rounded-full object-cover border-2 border-[#A60E13]/60 ring-2 ring-[#1F1F24] bg-[#0B0B0D] shadow-xl"
               />
-              <span className="absolute -bottom-1.5 -right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[#A60E13] text-[10px] font-black text-white shadow-md border-2 border-[#0A0A0A]">
+              <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#A60E13] text-[10px] font-black text-white shadow-md border-2 border-[#0A0A0A]">
                 #{athlete.jerseyNumber || "-"}
               </span>
             </div>

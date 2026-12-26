@@ -30,7 +30,7 @@ class CacheManager {
   /**
    * Generates a stable key string from an array or string query key.
    */
-  public serializeKey(key: string | (string | number | boolean | Record<string, unknown>)[]): string {
+  public serializeKey(key: string | unknown[]): string {
     if (typeof key === "string") return key
     return JSON.stringify(key)
   }
@@ -39,7 +39,7 @@ class CacheManager {
    * Retrieves data if available and fresh. Returns null if expired or missing.
    */
   public get<T>(key: string | unknown[]): T | null {
-    const serialized = this.serializeKey(key as string | unknown[])
+    const serialized = this.serializeKey(key)
     const record = this.cache.get(serialized)
     if (!record) return null
 
@@ -63,7 +63,7 @@ class CacheManager {
   ): void {
     if (ttl <= 0) return // Tier A (Real-time): do not store in cache
 
-    const serialized = this.serializeKey(key as string | unknown[])
+    const serialized = this.serializeKey(key)
     this.cache.set(serialized, {
       data,
       timestamp: Date.now(),
@@ -77,14 +77,23 @@ class CacheManager {
    * e.g., invalidate("teams") or invalidate(["athlete", "profile"])
    */
   public invalidate(target: string | unknown[]): void {
-    const targetKey = typeof target === "string" ? target : this.serializeKey(target as unknown[])
+    const isArray = Array.isArray(target)
+    const targetKey = typeof target === "string" ? target : this.serializeKey(target)
+    // Strip trailing ']' for array prefix matching so ["organizer","teams"] matches ["organizer","teams","Cairo",...]
+    const arrayPrefix = isArray && targetKey.endsWith("]") ? targetKey.slice(0, -1) : targetKey
+    const targetTags = isArray ? target.map(String) : [target]
 
     for (const [key, record] of this.cache.entries()) {
-      if (
+      const matchesExactOrPrefix =
         key === targetKey ||
         key.startsWith(targetKey) ||
-        record.tags.includes(typeof target === "string" ? target : String(target[0]))
-      ) {
+        (isArray && key.startsWith(`${arrayPrefix},`))
+
+      const matchesTags = isArray
+        ? targetTags.every((t) => record.tags.includes(t))
+        : record.tags.includes(target)
+
+      if (matchesExactOrPrefix || matchesTags) {
         this.cache.delete(key)
       }
     }

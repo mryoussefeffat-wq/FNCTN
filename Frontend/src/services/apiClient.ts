@@ -29,6 +29,8 @@ export class ApiError extends Error {
 export interface RequestOptions extends RequestInit {
   cacheTier?: keyof typeof CACHE_TIERS
   cacheTags?: string[]
+  bypassCache?: boolean
+  timeoutMs?: number
   skipAuth?: boolean
   mockFallback?: unknown
 }
@@ -74,6 +76,8 @@ class ApiClient {
     const {
       cacheTier = "TIER_A",
       cacheTags = [],
+      bypassCache = false,
+      timeoutMs = 10000,
       skipAuth = false,
       mockFallback,
       headers: customHeaders = {},
@@ -88,7 +92,7 @@ class ApiClient {
 
     // 1. Check Cache for GET requests
     const cacheTtl = CACHE_TIERS[cacheTier]
-    if (isGet && cacheTtl > 0) {
+    if (isGet && cacheTtl > 0 && !bypassCache) {
       const cached = cacheManager.get<T>(cacheKey)
       if (cached !== null) {
         return cached
@@ -114,7 +118,7 @@ class ApiClient {
 
     try {
       const timeoutController = new AbortController()
-      const timeoutId = setTimeout(() => timeoutController.abort(), 4000)
+      const timeoutId = setTimeout(() => timeoutController.abort(), timeoutMs)
 
       const response = await fetch(fullUrl, {
         ...fetchOptions,

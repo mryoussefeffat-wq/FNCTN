@@ -89,7 +89,7 @@ export default function LoginView({
         )}
 
         <div className="mb-6 sm:mb-8 text-center pt-8 sm:pt-0">
-          <Logo size="text-5xl sm:text-6xl" />
+          <Logo size="text-5xl sm:text-6xl" onClick={onBackToLanding} />
           <p className="mt-3 font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.2em] text-mute">
             University tournaments. Live.
           </p>

@@ -10,7 +10,8 @@ import type { UpdateAthleteProfilePayload } from "../../types/api"
 import {
   EMPTY_ATHLETE_PROFILE,
 } from "./mockData"
-import { STANDARD_ATHLETE_AVATAR, STANDARD_TEAM_LOGO } from "../../utils/constants"
+import { STANDARD_TEAM_LOGO } from "../../utils/constants"
+import { STATIC_ASSETS } from "../../data/staticAssets"
 import { useAthleteDashboard, useAthleteProfile } from "../../hooks"
 import PlayerDashboard from "./PlayerDashboard"
 import ProfileSettingsView from "./ProfileSettingsView"
@@ -100,7 +101,7 @@ export default function ParticipantContainer({
                 jerseyNumber: athlete.jerseyNumber || 0,
                 position: athlete.primaryPosition || "Player",
                 university: athlete.university || "University",
-                avatarUrl: STANDARD_ATHLETE_AVATAR,
+                avatarUrl: STATIC_ASSETS.athleteAvatar,
                 verificationStatus: athlete.overallVerificationStatus,
               },
             ],
@@ -186,17 +187,11 @@ export default function ParticipantContainer({
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-8">
           {/* Logo & Sub-tag */}
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("dashboard")
-                window.scrollTo({ top: 0, behavior: "smooth" })
-              }}
-              className="flex items-center gap-2 cursor-pointer text-left"
-              aria-label="Athlete Dashboard Home"
-            >
-              <Logo size="text-xl sm:text-2xl" subtitle="Athlete Portal" />
-            </button>
+            <Logo
+              size="text-xl sm:text-2xl"
+              subtitle="Athlete Portal"
+              onClick={onBackToLanding}
+            />
             <span className="hidden sm:inline-block rounded-md border border-[#A60E13]/40 bg-[#A60E13]/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-[#A60E13]">
               Collegiate Athlete Area
             </span>
@@ -238,8 +233,27 @@ export default function ParticipantContainer({
             </button>
           </nav>
 
-          {/* Athlete Portal Global Action (Log Out) */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          {/* Athlete Portal Global Action (Avatar + Log Out) */}
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("profile")
+                window.scrollTo({ top: 0, behavior: "smooth" })
+              }}
+              className="flex items-center gap-2 rounded-full border border-[#1F1F24] bg-[#0B0B0D] py-1 pl-1 pr-3 transition hover:border-[#A60E13]/60 cursor-pointer"
+              title="Open Athlete Profile"
+            >
+              <img
+                src={STATIC_ASSETS.athleteAvatar}
+                alt={`${athlete.firstName || "FNCTN"} ${athlete.lastName || "Athlete"}`.trim()}
+                className="h-8 w-8 rounded-full object-cover border border-[#A60E13]/60 ring-1 ring-[#1F1F24] bg-[#0B0B0D]"
+              />
+              <span className="hidden sm:inline font-mono text-[11px] font-semibold text-white max-w-[110px] truncate">
+                {athlete.firstName || "Athlete"}
+              </span>
+            </button>
+
             <button
               id="athlete-logout-btn"
               type="button"

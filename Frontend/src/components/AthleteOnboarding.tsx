@@ -1,5 +1,10 @@
 import { useState, useEffect, type FormEvent } from "react"
-import { POPULAR_SPORTS, UNIVERSITIES } from "../utils/constants"
+import { POPULAR_SPORTS } from "../utils/constants"
+import {
+  EGYPTIAN_UNIVERSITIES,
+  OTHER_UNIVERSITY_OPTION,
+} from "../data/egyptianUniversities"
+import UniversityCombobox from "./UniversityCombobox"
 import { validateAthleteOnboarding } from "../utils/validation"
 import { submitAthleteOnboarding } from "../services/authService"
 import { apiClient } from "../services/apiClient"
@@ -36,7 +41,7 @@ export default function AthleteOnboarding({
   const [gender, setGender] = useState("Male")
   const [age, setAge] = useState("20")
   const [selectedSports, setSelectedSports] = useState<string[]>(["Football"])
-  const [university, setUniversity] = useState(UNIVERSITIES[0])
+  const [university, setUniversity] = useState<string>(EGYPTIAN_UNIVERSITIES[0])
   const [customUniversity, setCustomUniversity] = useState("")
   const [bio, setBio] = useState("")
 
@@ -75,7 +80,7 @@ export default function AthleteOnboarding({
     setError(null)
 
     let finalUniversity = university
-    if (university === "Other / Unlisted") {
+    if (university === OTHER_UNIVERSITY_OPTION) {
       if (!customUniversity.trim()) {
         setError("Please enter your university name.")
         return
@@ -376,33 +381,15 @@ export default function AthleteOnboarding({
             University Affiliation
           </span>
 
-          <div className="relative">
-            <select
-              value={university}
-              onChange={(e) => setUniversity(e.target.value)}
-              className="w-full min-h-[46px] appearance-none rounded-xl border border-line bg-card px-4 py-3 pr-10 text-base sm:text-sm text-white outline-none transition focus:border-volt focus:ring-1 focus:ring-volt/40 cursor-pointer"
-            >
-              {UNIVERSITIES.map((u) => (
-                <option key={u} value={u} className="bg-ink text-white">
-                  {u}
-                </option>
-              ))}
-            </select>
-            <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-mute">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path d="M6 9l6 6 6-6" />
-              </svg>
-            </div>
-          </div>
+          <UniversityCombobox
+            value={university}
+            onChange={setUniversity}
+            options={EGYPTIAN_UNIVERSITIES}
+            allowOther
+            placeholder="Search or select your university..."
+          />
 
-          {university === "Other / Unlisted" && (
+          {university === OTHER_UNIVERSITY_OPTION && (
             <input
               type="text"
               value={customUniversity}

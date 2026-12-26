@@ -90,6 +90,38 @@ body {
   animation: pulse-red 1.8s ease-in-out infinite;
 }
 
+@keyframes noir-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-9px);
+  }
+}
+
+.animate-noir-float {
+  animation: noir-float 4.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-noir-float {
+    animation: none;
+  }
+}
+
+model-viewer {
+  --poster-color: transparent;
+  --progress-bar-color: #A60E13;
+  --progress-bar-height: 2px;
+  --progress-mask: transparent;
+}
+
+model-viewer [slot="progress-bar"].hide {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease;
+}
+
 /* Safe area padding utilities for mobile notch and home indicators */
 .safe-padding-top {
   padding-top: max(1rem, env(safe-area-inset-top, 1rem));

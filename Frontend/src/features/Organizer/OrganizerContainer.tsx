@@ -1,20 +1,12 @@
-import { useState } from "react"
+import { useState, useEffect, useMemo } from "react"
 import Logo from "../../components/Logo"
-import type {
-  CommitteeTournament,
-  PlayerReviewItem,
-  TeamPaymentItem,
-  IdVerificationStatus,
-  PaymentReviewStatus,
-  OrganizerManagedTeam,
-} from "../../types/organizer"
+import type { CommitteeTournament } from "../../types/organizer"
 import {
-  INITIAL_COMMITTEE_TOURNAMENTS,
-  INITIAL_PLAYER_REVIEWS,
-  INITIAL_TEAM_PAYMENTS,
-  INITIAL_ORGANIZER_TEAMS,
-  INITIAL_UNIVERSITY_PLAYERS,
-} from "./mockData"
+  useOrganizerDashboard,
+  useOrganizerTournaments,
+  useVerificationDesk,
+} from "../../hooks/useOrganizerPortal"
+import { deleteTournament } from "../../services/organizerService"
 import OrganizerDashboardView from "./OrganizerDashboardView"
 import TournamentSetupView from "./TournamentSetupView"
 import ManageTeamsView from "./ManageTeamsView"
@@ -28,6 +20,7 @@ interface OrganizerContainerProps {
   onOpenFanHub?: () => void
   onOpenParticipantPortal: () => void
   onOpenUniversity?: () => void
+  onLogout?: () => void
 }
 
 export default function OrganizerContainer({
@@ -35,65 +28,99 @@ export default function OrganizerContainer({
   onOpenFanHub,
   onOpenParticipantPortal,
   onOpenUniversity,
+  onLogout,
 }: OrganizerContainerProps) {
   const [activeTab, setActiveTab] = useState<OrganizerTab>("dashboard")
-  const [tournaments, setTournaments] = useState<CommitteeTournament[]>(INITIAL_COMMITTEE_TOURNAMENTS)
-  const [selectedTournamentId, setSelectedTournamentId] = useState<string>("tourn-eg-cup-2026")
-  const [playerReviews, setPlayerReviews] = useState<PlayerReviewItem[]>(INITIAL_PLAYER_REVIEWS)
-  const [teamPayments, setTeamPayments] = useState<TeamPaymentItem[]>(INITIAL_TEAM_PAYMENTS)
-  const [managedTeams, setManagedTeams] = useState<OrganizerManagedTeam[]>(INITIAL_ORGANIZER_TEAMS)
+  const [selectedTournamentId, setSelectedTournamentId] = useState<string>("")
 
-  const selectedTournament =
-    tournaments.find((t) => t.id === selectedTournamentId) || tournaments[0]
+  // Live backend queries
+  const {
+    data: dashboardData,
+    loading: dashboardLoading,
+    error: dashboardError,
+    refresh: refreshDashboard,
+  } = useOrganizerDashboard(activeTab === "dashboard")
 
-  const pendingIdCount = playerReviews.filter((p) => p.status === "pending").length
-  const pendingFeeCount = teamPayments.filter((p) => p.status === "pending").length
+  const {
+    tournaments: tournamentList,
+    loading: tournamentsListLoading,
+    refresh: refreshTournaments,
+  } = useOrganizerTournaments(true)
 
-  function handleCreateTournament(newTourn: CommitteeTournament) {
-    setTournaments((prev) => [newTourn, ...prev])
-    setSelectedTournamentId(newTourn.id)
-    setActiveTab("setup")
-    window.scrollTo({ top: 0, behavior: "smooth" })
+  const {
+    playerReviews,
+    teamPayments,
+    loading: reviewLoading,
+    error: reviewError,
+    resolvePlayer,
+    resolvePayment,
+  } = useVerificationDesk(activeTab === "review")
+
+  // Auto-select first tournament when list loads
+  useEffect(() => {
+    if (!selectedTournamentId && tournamentList.length > 0) {
+      setSelectedTournamentId(tournamentList[0].id)
+    } else if (
+      selectedTournamentId &&
+      tournamentList.length > 0 &&
+      !tournamentList.some((t) => t.id === selectedTournamentId)
+    ) {
+      setSelectedTournamentId(tournamentList[0].id)
+    }
+  }, [tournamentList, selectedTournamentId])
+
+  const dashboardTournaments: CommitteeTournament[] = useMemo(() => {
+    const allowedSports = ["Football", "Basketball", "Padel", "Track & Field"] as const
+    return (dashboardData?.tournaments ?? []).map((t) => ({
+      id: t.id,
+      title: t.title,
+      sport: allowedSports.includes(t.sport as (typeof allowedSports)[number])
+        ? (t.sport as CommitteeTournament["sport"])
+        : "Football",
+      universityLeague: t.universityLeague || "",
+      status: t.status,
+      startDate: t.startDate,
+      endDate: t.endDate,
+      venue: t.venue,
+      pitchName: t.pitchName || "",
+      maxTeams: t.maxTeams,
+      enrolledTeamsCount: t.enrolledTeamsCount,
+      entryFeeEgp: t.entryFeeEgp,
+      paymentInstructions: "",
+      rules: {
+        matchDurationMinutes: 90,
+        extraTimeEnabled: false,
+        penaltyShootoutEnabled: false,
+        maxSubstitutes: 5,
+        summary: "",
+      },
+      fanServices: t.fanServices || [],
+      sponsors: [],
+      collectedFeesEgp: t.collectedFeesEgp,
+      totalExpectedFeesEgp: t.totalExpectedFeesEgp,
+      pendingVerificationsCount: t.pendingVerificationsCount,
+    }))
+  }, [dashboardData])
+
+  const pendingIdCount =
+    activeTab === "review"
+      ? playerReviews.filter((p) => p.status === "pending").length
+      : (dashboardData?.pendingIdCount ?? 0)
+  const pendingFeeCount =
+    activeTab === "review"
+      ? teamPayments.filter((p) => p.status === "pending").length
+      : (dashboardData?.pendingFeeCount ?? 0)
+
+  async function handleDeleteTournamentFromDashboard(tournamentId: string) {
+    await deleteTournament(tournamentId)
+    await Promise.all([refreshDashboard(), refreshTournaments()])
   }
 
-  function handleDeleteTournament(tournamentId: string) {
-    setTournaments((prev) => {
-      const remaining = prev.filter((t) => t.id !== tournamentId)
-      if (selectedTournamentId === tournamentId && remaining.length > 0) {
-        setSelectedTournamentId(remaining[0].id)
-      }
-      return remaining
-    })
-    setActiveTab("dashboard")
-    window.scrollTo({ top: 0, behavior: "smooth" })
-  }
-
-  function handleSaveTournament(updated: CommitteeTournament) {
-    setTournaments((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
-  }
-
-  function handleCreateManagedTeam(newTeam: OrganizerManagedTeam) {
-    setManagedTeams((prev) => [newTeam, ...prev])
-  }
-
-  function handleUpdateManagedTeam(updatedTeam: OrganizerManagedTeam) {
-    setManagedTeams((prev) => prev.map((t) => (t.id === updatedTeam.id ? updatedTeam : t)))
-  }
-
-  function handleDeleteManagedTeam(teamId: string) {
-    setManagedTeams((prev) => prev.filter((t) => t.id !== teamId))
-  }
-
-  function handleResolvePlayer(playerId: string, status: IdVerificationStatus, reason?: string) {
-    setPlayerReviews((prev) =>
-      prev.map((p) => (p.id === playerId ? { ...p, status, rejectionReason: reason } : p))
-    )
-  }
-
-  function handleResolvePayment(paymentId: string, status: PaymentReviewStatus, reason?: string) {
-    setTeamPayments((prev) =>
-      prev.map((p) => (p.id === paymentId ? { ...p, status, rejectionReason: reason } : p))
-    )
+  async function handleTournamentsMutated(newSelectedId?: string) {
+    await Promise.all([refreshTournaments(), refreshDashboard()])
+    if (newSelectedId) {
+      setSelectedTournamentId(newSelectedId)
+    }
   }
 
   return (
@@ -103,17 +130,11 @@ export default function OrganizerContainer({
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-8">
           {/* Logo & Role Badge */}
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("dashboard")
-                window.scrollTo({ top: 0, behavior: "smooth" })
-              }}
-              className="flex items-center gap-2 cursor-pointer text-left"
-              aria-label="Organizer Home"
-            >
-              <Logo size="text-xl sm:text-2xl" subtitle="Committee Pitch Tools" />
-            </button>
+            <Logo
+              size="text-xl sm:text-2xl"
+              subtitle="Committee Pitch Tools"
+              onClick={onBackToLanding}
+            />
             <span className="hidden sm:inline-block rounded-md border border-[#A60E13]/40 bg-[#A60E13]/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-[#A60E13]">
               Pitch-Side Staff
             </span>
@@ -237,6 +258,22 @@ export default function OrganizerContainer({
               <span className="hidden sm:inline">Website</span>
               <span className="sm:hidden">Exit</span>
             </button>
+
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#A60E13]/40 bg-[#A60E13]/10 px-3 py-1.5 font-mono text-xs text-[#FF6B70] hover:bg-[#A60E13] hover:text-white transition cursor-pointer active:scale-95"
+                title="Log Out of Staff Account"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+                <span className="hidden sm:inline">Log Out</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -245,9 +282,13 @@ export default function OrganizerContainer({
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-8">
         {activeTab === "dashboard" && (
           <OrganizerDashboardView
-            tournaments={tournaments}
+            tournaments={dashboardTournaments}
+            distinctUniversitiesCount={dashboardData?.distinctUniversitiesCount ?? 0}
             pendingIdCount={pendingIdCount}
             pendingFeeCount={pendingFeeCount}
+            loading={dashboardLoading}
+            error={dashboardError}
+            onRetry={() => void refreshDashboard()}
             onOpenPitchController={(id) => {
               setSelectedTournamentId(id)
               setActiveTab("pitch")
@@ -263,51 +304,62 @@ export default function OrganizerContainer({
               setActiveTab("setup")
               window.scrollTo({ top: 0, behavior: "smooth" })
             }}
-            onDeleteTournament={handleDeleteTournament}
+            onOpenStudioCreate={() => {
+              setActiveTab("setup")
+              window.scrollTo({ top: 0, behavior: "smooth" })
+            }}
+            onDeleteTournament={(id) => void handleDeleteTournamentFromDashboard(id)}
           />
         )}
 
         {activeTab === "setup" && (
           <TournamentSetupView
-            tournament={selectedTournament}
-            allTournaments={tournaments}
+            selectedTournamentId={selectedTournamentId || null}
+            tournamentsList={tournamentList}
+            tournamentsListLoading={tournamentsListLoading}
             onSelectTournament={(id) => setSelectedTournamentId(id)}
-            onCreateTournament={handleCreateTournament}
-            onSaveTournament={handleSaveTournament}
-            onDeleteTournament={handleDeleteTournament}
+            onTournamentsMutated={handleTournamentsMutated}
             onBackToDashboard={() => setActiveTab("dashboard")}
           />
         )}
 
         {activeTab === "teams" && (
           <ManageTeamsView
-            teams={managedTeams}
-            players={INITIAL_UNIVERSITY_PLAYERS}
-            tournaments={tournaments}
-            onCreateTeam={handleCreateManagedTeam}
-            onUpdateTeam={handleUpdateManagedTeam}
-            onDeleteTeam={handleDeleteManagedTeam}
-            onUpdateTournament={handleSaveTournament}
+            tournamentsList={tournamentList}
+            onTournamentsMutated={() => void handleTournamentsMutated()}
             onBackToDashboard={() => setActiveTab("dashboard")}
           />
         )}
 
         {activeTab === "review" && (
-          <VerificationDeskView
-            playerReviews={playerReviews}
-            teamPayments={teamPayments}
-            onResolvePlayer={handleResolvePlayer}
-            onResolvePayment={handleResolvePayment}
-            onBackToDashboard={() => setActiveTab("dashboard")}
-          />
+          <div className="space-y-4">
+            {reviewError && (
+              <div className="rounded-xl border border-[#A60E13]/60 bg-[#A60E13]/15 px-4 py-3 font-mono text-xs text-[#FF6B70]">
+                ⚠️ {reviewError}
+              </div>
+            )}
+            {reviewLoading && playerReviews.length === 0 && teamPayments.length === 0 ? (
+              <div className="rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-12 text-center font-mono text-xs text-[#8E8E93]">
+                Loading Review Desk...
+              </div>
+            ) : (
+              <VerificationDeskView
+                playerReviews={playerReviews}
+                teamPayments={teamPayments}
+                onResolvePlayer={(id, st, reason) => void resolvePlayer(id, st, reason)}
+                onResolvePayment={(id, st, reason) => void resolvePayment(id, st, reason)}
+                onBackToDashboard={() => setActiveTab("dashboard")}
+              />
+            )}
+          </div>
         )}
 
         {activeTab === "pitch" && (
           <FixturesControlView
-            tournament={selectedTournament}
-            allTournaments={tournaments}
+            selectedTournamentId={selectedTournamentId || null}
+            tournamentsList={tournamentList}
+            tournamentsListLoading={tournamentsListLoading}
             onSelectTournament={(id) => setSelectedTournamentId(id)}
-            onSaveTournament={handleSaveTournament}
             onBackToDashboard={() => setActiveTab("dashboard")}
           />
         )}

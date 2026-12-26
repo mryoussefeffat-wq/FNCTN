@@ -171,16 +171,6 @@ export default function ContactSection() {
                 </div>
               </div>
             </div>
-
-            {/* Accreditation Badge */}
-            <div className="rounded-2xl border border-[#A60E13]/40 bg-[#0A0A0A] p-4 text-xs">
-              <span className="font-semibold text-white block">
-                ⚡ Egyptian University Sports Federation (EUSF) Partner
-              </span>
-              <p className="text-[11px] text-white/80 mt-1 leading-relaxed font-normal">
-                Official sports technology platform managing tournament verification, pitch-side match control, and athlete eligibility across Egypt.
-              </p>
-            </div>
           </div>
 
           {/* Right Column: Interactive Inquiry Form */}

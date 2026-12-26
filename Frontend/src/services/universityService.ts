@@ -264,7 +264,7 @@ const MOCK_UNIVERSITY_TEAMS: UniversityTeamsResponse = {
 
 export async function fetchUniversityDirectory(): Promise<UniversityDirectoryResponse> {
   return apiClient.get<UniversityDirectoryResponse>("/university/directory", {
-    cacheTier: "TIER_A",
+    cacheTier: "TIER_C",
     cacheTags: ["university", "directory"],
     mockFallback: MOCK_UNIVERSITIES_DIRECTORY,
   })

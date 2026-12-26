@@ -8,7 +8,12 @@ import LoginView from "./components/LoginView"
 import { Phone } from "./components/PhoneLayout"
 import ParticipantContainer from "./features/Participant/ParticipantContainer"
 import OrganizerContainer from "./features/Organizer/OrganizerContainer"
+import StaffLoginView from "./features/Organizer/components/StaffLoginView"
 import { useAuth } from "./hooks/useAuth"
+import { USER_STORAGE_KEY } from "./services/apiClient"
+import type { AuthUser } from "./types/api"
+
+const AUTHORIZED_STAFF_ROLES = ["organizer", "admin"]
 
 export type AppViewMode = "landing" | "portal" | "organizer" | "fanhub" | "university"
 
@@ -16,7 +21,7 @@ export const VIEW_MODE_STORAGE_KEY = "fnctn_view_mode"
 
 function getInitialViewMode(isAuthenticated: boolean, role?: string): AppViewMode {
   if (isAuthenticated) {
-    if (role === "organizer") return "organizer"
+    if (role && AUTHORIZED_STAFF_ROLES.includes(role)) return "organizer"
     // University Directorate is deactivated for this release
     if (role === "university") return "landing"
     return "portal"
@@ -24,6 +29,7 @@ function getInitialViewMode(isAuthenticated: boolean, role?: string): AppViewMod
 
   try {
     const hash = window.location.hash.replace(/^#/, "").toLowerCase()
+    if (hash === "staff") return "organizer"
     if (["portal", "organizer", "landing"].includes(hash)) {
       return hash as AppViewMode
     }
@@ -57,15 +63,34 @@ export default function App() {
     email: "",
   })
 
+  // Authorized Staff (Organizer / Admin) Session State
+  const [staffUser, setStaffUser] = useState<AuthUser | null>(() => {
+    if (user && AUTHORIZED_STAFF_ROLES.includes(user.role)) return user
+    try {
+      const stored = localStorage.getItem(USER_STORAGE_KEY)
+      if (stored) {
+        const parsed = JSON.parse(stored) as AuthUser
+        if (parsed?.role && AUTHORIZED_STAFF_ROLES.includes(parsed.role)) {
+          return parsed
+        }
+      }
+    } catch {}
+    return null
+  })
+
+  useEffect(() => {
+    if (isAuthenticated && user && AUTHORIZED_STAFF_ROLES.includes(user.role)) {
+      setStaffUser(user)
+    } else if (!isAuthenticated) {
+      setStaffUser(null)
+    }
+  }, [isAuthenticated, user])
+
   function setViewMode(mode: AppViewMode) {
     let target = mode
     // University Directorate & Fan Hub are deactivated for this release
     if (target === "university" || target === "fanhub") {
       target = "landing"
-    }
-    // RBAC Guard: If authenticated as Athlete, cannot leave athlete portal as long as logged in
-    if (isAuthenticated && user?.role !== "university" && user?.role !== "organizer") {
-      target = "portal"
     }
     setViewModeState(target)
     try {
@@ -74,13 +99,25 @@ export default function App() {
         if (window.location.hash) {
           window.history.replaceState(null, "", window.location.pathname)
         }
+      } else if (target === "organizer") {
+        window.location.hash = "staff"
       } else {
         window.location.hash = target
       }
     } catch {}
   }
 
-  // Synchronize authentication state & role boundaries
+  // Allow clicking <BrandLogo /> anywhere in the app to navigate cleanly to `/` without clearing auth state
+  useEffect(() => {
+    function handleNavigateHome() {
+      setViewMode("landing")
+      window.scrollTo({ top: 0, behavior: "smooth" })
+    }
+    window.addEventListener("fnctn:navigate-home", handleNavigateHome)
+    return () => window.removeEventListener("fnctn:navigate-home", handleNavigateHome)
+  }, [])
+
+  // Synchronize authentication state & role boundaries (no redirect loop when user visits landing)
   useEffect(() => {
     if (isAuthenticated) {
       // University Directorate is deactivated: terminate any stored university session and return to landing
@@ -91,44 +128,37 @@ export default function App() {
         return
       }
       setAuthed(true)
-      // If athlete is authenticated, force to portal view
-      if (user?.role !== "organizer" && viewMode !== "portal") {
-        setViewMode("portal")
-      }
     } else {
       setAuthed(false)
     }
-  }, [isAuthenticated, user?.role, viewMode])
+  }, [isAuthenticated, user?.role])
 
-  // Respond to browser back/forward navigation with RBAC guards
+  // Respond to browser back/forward navigation with RBAC guards (allowing clean landing visits)
   useEffect(() => {
     function handleNavigation() {
-      if (isAuthenticated) {
-        if (user?.role === "university") {
-          setViewMode("landing")
-          return
-        }
-        if (user?.role !== "organizer") {
-          // Logged-in Athlete: lock to portal, prevent returning to landing or other pages
-          if (window.location.hash !== "#portal") {
-            window.location.hash = "portal"
-          }
-          setViewModeState("portal")
-          try {
-            localStorage.setItem(VIEW_MODE_STORAGE_KEY, "portal")
-          } catch {}
-          return
-        }
+      if (isAuthenticated && user?.role === "university") {
+        setViewMode("landing")
+        return
       }
 
       const hash = window.location.hash.replace(/^#/, "").toLowerCase()
-      if (["portal", "organizer", "landing"].includes(hash)) {
+      if (hash === "staff" || hash === "organizer") {
+        // Non-staff authenticated athletes stay on portal if attempting #staff
+        if (isAuthenticated && !(user?.role && AUTHORIZED_STAFF_ROLES.includes(user.role))) {
+          setViewMode("portal")
+          return
+        }
+        setViewModeState("organizer")
+        try {
+          localStorage.setItem(VIEW_MODE_STORAGE_KEY, "organizer")
+        } catch {}
+      } else if (["portal", "landing"].includes(hash)) {
         setViewModeState(hash as AppViewMode)
         try {
           localStorage.setItem(VIEW_MODE_STORAGE_KEY, hash)
         } catch {}
       } else {
-        // Any unknown or deactivated hash (e.g. #university, #fanhub) redirects to landing
+        // Empty or deactivated hash (#university, #fanhub) navigates cleanly to landing
         if (hash) {
           try {
             window.history.replaceState(null, "", window.location.pathname)
@@ -161,19 +191,15 @@ export default function App() {
     bio: "Striker & Season MVP. Computer Engineering sophomore focused on sports analytics and collegiate tournaments.",
   })
 
-  // 1. Marketing Landing Page View
+  // 1. Marketing Landing Page View (accessible to all users including authenticated athletes/staff)
   if (viewMode === "landing") {
-    if (isAuthenticated && user?.role !== "university" && user?.role !== "organizer") {
-      setViewMode("portal")
-      return null
-    }
     return (
       <LandingPage
         onEnterApp={() => {
           setViewMode("portal")
         }}
         onSignUpAthlete={() => {
-          if (isAuthenticated && user?.role === "participant") {
+          if (authed || (isAuthenticated && user?.role === "participant")) {
             setViewMode("portal")
           } else {
             setAuthScreen("signup_athlete")
@@ -187,16 +213,39 @@ export default function App() {
     )
   }
 
-  // 2. Tournament Committee Organizer Command Center
+  // 2. Staff / Organizer Portal (Protected by Staff Login Authorization)
   if (viewMode === "organizer") {
-    if (isAuthenticated && user?.role !== "university" && user?.role !== "organizer") {
+    if (
+      isAuthenticated &&
+      user?.role !== "university" &&
+      !(user?.role && AUTHORIZED_STAFF_ROLES.includes(user.role))
+    ) {
       setViewMode("portal")
       return null
     }
+
+    if (!staffUser) {
+      return (
+        <StaffLoginView
+          onBackToLanding={() => setViewMode("landing")}
+          onLoginSuccess={(authedStaff) => {
+            setStaffUser(authedStaff)
+            setViewMode("organizer")
+          }}
+        />
+      )
+    }
+
     return (
       <OrganizerContainer
         onBackToLanding={() => setViewMode("landing")}
         onOpenParticipantPortal={() => setViewMode("portal")}
+        onLogout={async () => {
+          await authLogout()
+          setStaffUser(null)
+          setAuthed(false)
+          setViewMode("landing")
+        }}
       />
     )
   }
@@ -217,6 +266,7 @@ export default function App() {
   if (viewMode === "portal" && authed) {
     return (
       <ParticipantContainer
+        onBackToLanding={() => setViewMode("landing")}
         onLogout={async () => {
           await authLogout()
           setAuthed(false)
@@ -315,6 +365,15 @@ export default function App() {
           <LoginView
             onLogin={(role) => {
               if (role === "organizer") {
+                try {
+                  const stored = localStorage.getItem(USER_STORAGE_KEY)
+                  if (stored) {
+                    const parsed = JSON.parse(stored) as AuthUser
+                    if (parsed?.role && AUTHORIZED_STAFF_ROLES.includes(parsed.role)) {
+                      setStaffUser(parsed)
+                    }
+                  }
+                } catch {}
                 setViewMode("organizer")
               } else if (role === "university") {
                 // University Directorate is deactivated for this release
@@ -329,7 +388,18 @@ export default function App() {
               setAuthScreen("signup_athlete")
             }}
             onBackToLanding={() => setViewMode("landing")}
-            onOpenOrganizer={() => setViewMode("organizer")}
+            onOpenOrganizer={() => {
+              try {
+                const stored = localStorage.getItem(USER_STORAGE_KEY)
+                if (stored) {
+                  const parsed = JSON.parse(stored) as AuthUser
+                  if (parsed?.role && AUTHORIZED_STAFF_ROLES.includes(parsed.role)) {
+                    setStaffUser(parsed)
+                  }
+                }
+              } catch {}
+              setViewMode("organizer")
+            }}
             signupNotice={signupNotice}
             defaultEmail={prefillEmail}
           />

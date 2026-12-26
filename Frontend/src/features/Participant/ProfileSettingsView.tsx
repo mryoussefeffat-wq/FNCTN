@@ -1,5 +1,12 @@
 import { useState, useEffect } from "react"
 import type { AthleteProfile, AthleteDocument } from "../../types/participant"
+import {
+  EGYPTIAN_UNIVERSITIES,
+  ACADEMIC_YEAR_OPTIONS,
+} from "../../data/egyptianUniversities"
+import { STATIC_ASSETS } from "../../data/staticAssets"
+import UniversityCombobox from "../../components/UniversityCombobox"
+import MedicalClearanceCard from "./components/MedicalClearanceCard"
 
 interface ProfileSettingsViewProps {
   athlete: AthleteProfile
@@ -8,21 +15,6 @@ interface ProfileSettingsViewProps {
   isSaving?: boolean
   isUploading?: boolean
 }
-
-const EGYPTIAN_UNIVERSITIES = [
-  "Cairo University",
-  "American University in Cairo (AUC)",
-  "German University in Cairo (GUC)",
-  "Ain Shams University",
-  "Alexandria University",
-  "Badr University in Cairo (BUC)",
-  "Misr University for Science and Technology (MUST)",
-  "Helwan University",
-  "Mansoura University",
-  "Assiut University",
-  "Nile University",
-  "British University in Egypt (BUE)",
-]
 
 const POPULAR_SPORTS = [
   "Football",
@@ -43,10 +35,10 @@ export default function ProfileSettingsView({
   const [form, setForm] = useState<AthleteProfile>(athlete)
   const [savedSuccess, setSavedSuccess] = useState(false)
 
-  const universityOptions =
-    form.university && !EGYPTIAN_UNIVERSITIES.includes(form.university)
-      ? [form.university, ...EGYPTIAN_UNIVERSITIES]
-      : EGYPTIAN_UNIVERSITIES
+  const currentAcademicYear = form.academicYear || "None"
+  const hasLegacyAcademicYear =
+    Boolean(currentAcademicYear) &&
+    !ACADEMIC_YEAR_OPTIONS.some((opt) => opt.value === currentAcademicYear)
 
   // Synchronize form when athlete ID changes or initial profile loads from empty state
   useEffect(() => {
@@ -83,21 +75,34 @@ export default function ProfileSettingsView({
   return (
     <div className="space-y-6 sm:space-y-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#1F1F24] pb-4 gap-2">
-        <div>
-          <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#A60E13]">
-            Student Athlete Profile &amp; ID Verification
-          </span>
-          <h1 className="mt-1 font-sans font-bold text-2xl sm:text-3xl text-white">
-            Profile Settings &amp; Accreditation Desk
-          </h1>
-          <p className="mt-1 text-xs sm:text-sm text-[#8E8E93]">
-            Update your collegiate eligibility credentials and National ID number.
-          </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#1F1F24] pb-5 gap-4">
+        <div className="flex items-center gap-4">
+          <div className="relative shrink-0">
+            <img
+              src={STATIC_ASSETS.athleteAvatar}
+              alt={`${form.firstName || "FNCTN"} ${form.lastName || "Athlete"}`.trim()}
+              className="h-16 w-16 sm:h-20 sm:w-20 rounded-full object-cover border-2 border-[#A60E13]/60 ring-2 ring-[#1F1F24] bg-[#0B0B0D] shadow-lg"
+            />
+            <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#A60E13] text-[10px] font-black text-white shadow-md border-2 border-[#0A0A0A]">
+              #{form.jerseyNumber || "-"}
+            </span>
+          </div>
+
+          <div>
+            <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#A60E13]">
+              Student Athlete Profile &amp; ID Verification
+            </span>
+            <h1 className="mt-1 font-sans font-bold text-2xl sm:text-3xl text-white">
+              Profile Settings &amp; Accreditation Desk
+            </h1>
+            <p className="mt-1 text-xs sm:text-sm text-[#8E8E93]">
+              Update your collegiate eligibility credentials, National ID number, and medical clearance.
+            </p>
+          </div>
         </div>
 
         {savedSuccess && (
-          <div className="flex items-center gap-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 px-3.5 py-2 text-xs font-mono text-emerald-400 font-bold animate-in fade-in">
+          <div className="flex items-center gap-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 px-3.5 py-2 text-xs font-mono text-emerald-400 font-bold animate-in fade-in shrink-0">
             <span>✓</span> Profile updated successfully!
           </div>
         )}
@@ -156,6 +161,9 @@ export default function ProfileSettingsView({
           </div>
         </section>
 
+        {/* ---------------- SECTION 1B: MEDICAL FITNESS & CLEARANCE ---------------- */}
+        <MedicalClearanceCard athleteKey={athlete.id || athlete.email || "default"} />
+
         {/* ---------------- SECTION 2: ACADEMIC DETAILS ---------------- */}
         <section className="rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 shadow-xl">
           <h2 className="font-sans font-bold text-lg sm:text-xl text-white border-b border-[#1F1F24] pb-4">
@@ -167,22 +175,12 @@ export default function ProfileSettingsView({
               <label className="block font-mono text-xs text-[#8E8E93] uppercase mb-1.5">
                 University Institution *
               </label>
-              <select
+              <UniversityCombobox
                 value={form.university || ""}
-                onChange={(e) => handleChange("university", e.target.value)}
-                className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white focus:border-[#A60E13] focus:outline-none transition cursor-pointer"
-              >
-                {!form.university && (
-                  <option value="" disabled className="bg-[#000000] text-[#8E8E93]">
-                    Select University
-                  </option>
-                )}
-                {universityOptions.map((u) => (
-                  <option key={u} value={u} className="bg-[#000000] text-white">
-                    {u}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => handleChange("university", val)}
+                options={EGYPTIAN_UNIVERSITIES}
+                placeholder="Select University"
+              />
             </div>
 
             <div>
@@ -203,17 +201,28 @@ export default function ProfileSettingsView({
                 Academic Year *
               </label>
               <select
-                value={form.academicYear || "None"}
+                value={currentAcademicYear}
                 onChange={(e) => handleChange("academicYear", e.target.value)}
                 className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white focus:border-[#A60E13] focus:outline-none transition cursor-pointer"
               >
-                <option value="None">None</option>
-                <option value="Freshman (Year 1)">Freshman (Year 1)</option>
-                <option value="Sophomore (Year 2)">Sophomore (Year 2)</option>
-                <option value="Junior (Year 3)">Junior (Year 3)</option>
-                <option value="Senior (Year 4)">Senior (Year 4)</option>
-                <option value="Senior (Year 5)">Senior (Year 5 - Eng / Pharm / Med)</option>
-                <option value="Postgraduate">Postgraduate</option>
+                {ACADEMIC_YEAR_OPTIONS.map((opt) => (
+                  <option
+                    key={opt.value}
+                    value={opt.value}
+                    className="bg-[#000000] text-white"
+                  >
+                    {opt.label}
+                  </option>
+                ))}
+                {hasLegacyAcademicYear && (
+                  <option
+                    value={currentAcademicYear}
+                    disabled
+                    className="bg-[#000000] text-[#8E8E93]"
+                  >
+                    {currentAcademicYear} (Legacy — select an undergraduate year)
+                  </option>
+                )}
               </select>
             </div>
 

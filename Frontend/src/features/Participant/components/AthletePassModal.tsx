@@ -1,6 +1,6 @@
 import { useState } from "react"
 import type { AthleteProfile, UpcomingMatch } from "../../../types/participant"
-import { STANDARD_ATHLETE_AVATAR } from "../../../utils/constants"
+import { STATIC_ASSETS } from "../../../data/staticAssets"
 
 interface AthletePassModalProps {
   isOpen: boolean
@@ -179,7 +179,7 @@ export default function AthletePassModal({
       // 2. Preload QR code image and standard athlete photo
       const [qrImg, athleteImg] = await Promise.all([
         loadImageSafe(qrImageUrl),
-        loadImageSafe(STANDARD_ATHLETE_AVATAR),
+        loadImageSafe(STATIC_ASSETS.athleteAvatar),
       ])
 
       // 3. Render offscreen high-resolution Canvas (Retina 2x scale: 1040 x 1280)
@@ -262,13 +262,16 @@ export default function AthletePassModal({
 
       if (athleteImg) {
         ctx.save()
-        drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, 16)
+        ctx.beginPath()
+        ctx.arc(photoX + photoSize / 2, photoY + photoSize / 2, photoSize / 2, 0, Math.PI * 2)
+        ctx.closePath()
         ctx.clip()
         ctx.drawImage(athleteImg, photoX, photoY, photoSize, photoSize)
         ctx.restore()
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.2)"
-        ctx.lineWidth = 2
-        drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, 16)
+        ctx.strokeStyle = "rgba(166, 14, 19, 0.75)"
+        ctx.lineWidth = 2.5
+        ctx.beginPath()
+        ctx.arc(photoX + photoSize / 2, photoY + photoSize / 2, photoSize / 2, 0, Math.PI * 2)
         ctx.stroke()
       } else {
         // Fallback initials box
@@ -499,11 +502,11 @@ export default function AthletePassModal({
           <div className="flex items-start gap-4">
             <div className="relative shrink-0">
               <img
-                src={STANDARD_ATHLETE_AVATAR}
+                src={STATIC_ASSETS.athleteAvatar}
                 alt={`${athlete.firstName} ${athlete.lastName}`}
-                className="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl object-cover border-2 border-white/20 shadow-lg"
+                className="h-20 w-20 sm:h-24 sm:w-24 rounded-full object-cover border-2 border-[#A60E13]/60 ring-2 ring-[#1F1F24] bg-[#0B0B0D] shadow-lg"
               />
-              <span className="absolute -bottom-2 -right-2 flex h-7 w-7 items-center justify-center rounded-full bg-[#A60E13] text-[11px] font-black text-white shadow-md border-2 border-[#0A0A0A]">
+              <span className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-[#A60E13] text-[11px] font-black text-white shadow-md border-2 border-[#0A0A0A]">
                 #{athlete.jerseyNumber}
               </span>
             </div>

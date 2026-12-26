@@ -1,176 +1,68 @@
 import { useState, useEffect, useMemo } from "react"
 import type {
-  CommitteeTournament,
-  MatchScheduleEntry,
-  TournamentTeamSlot,
-} from "../../../types/organizer"
+  MatchScheduleApiItem,
+  SaveTournamentScheduleApiPayload,
+} from "../../../services/organizerService"
 
 interface TournamentOrganizationViewProps {
-  tournament: CommitteeTournament
-  onSaveSchedule: (schedules: MatchScheduleEntry[]) => void
-}
-
-interface ResolvedMatchMeta {
-  matchId: string
-  stage: string
-  label: string
-  teamAName: string
-  teamBName: string
-  teamACode?: string
-  teamBCode?: string
-  teamAColor?: string
-  teamBColor?: string
-}
-
-function buildMatchesForTournament(tournament: CommitteeTournament): ResolvedMatchMeta[] {
-  const bracketSize: 4 | 8 | 16 =
-    tournament.bracketSize ??
-    (tournament.maxTeams <= 4 ? 4 : tournament.maxTeams <= 8 ? 8 : 16)
-
-  const teamMap = new Map<string, TournamentTeamSlot>()
-  for (const t of tournament.assignedTeams ?? []) {
-    teamMap.set(t.id, t)
-  }
-
-  const r1Stage =
-    bracketSize === 4
-      ? "Semi-Finals"
-      : bracketSize === 8
-        ? "Quarter-Finals"
-        : "Round of 16"
-  const r1Prefix = bracketSize === 4 ? "SF" : bracketSize === 8 ? "QF" : "R16"
-  const r1Count = bracketSize / 2
-
-  const items: ResolvedMatchMeta[] = []
-
-  // Round 1 matches (synced with Tournament Setup bracket placements)
-  for (let i = 0; i < r1Count; i++) {
-    const bracketNode = tournament.bracketMatches?.[i]
-    const teamA = bracketNode?.teamAId ? teamMap.get(bracketNode.teamAId) : undefined
-    const teamB = bracketNode?.teamBId ? teamMap.get(bracketNode.teamBId) : undefined
-
-    items.push({
-      matchId: bracketNode?.id || `m-${bracketSize}-${i + 1}`,
-      stage: r1Stage,
-      label: `${r1Prefix} ${i + 1}`,
-      teamAName: teamA?.name || "TBD (Seed A)",
-      teamBName: teamB?.name || "TBD (Seed B)",
-      teamACode: teamA?.code,
-      teamBCode: teamB?.code,
-      teamAColor: teamA?.color,
-      teamBColor: teamB?.color,
-    })
-  }
-
-  // Subsequent knockout rounds
-  if (bracketSize === 16) {
-    for (let i = 0; i < 4; i++) {
-      items.push({
-        matchId: `m-qf-${i + 1}`,
-        stage: "Quarter-Finals",
-        label: `QF ${i + 1}`,
-        teamAName: `Winner R16 ${i * 2 + 1}`,
-        teamBName: `Winner R16 ${i * 2 + 2}`,
-      })
-    }
-  }
-
-  if (bracketSize >= 8) {
-    for (let i = 0; i < 2; i++) {
-      items.push({
-        matchId: `m-sf-${i + 1}`,
-        stage: "Semi-Finals",
-        label: `SF ${i + 1}`,
-        teamAName: `Winner QF ${i * 2 + 1}`,
-        teamBName: `Winner QF ${i * 2 + 2}`,
-      })
-    }
-  }
-
-  items.push({
-    matchId: "m-final-1",
-    stage: "Grand Final",
-    label: "FINAL",
-    teamAName: "Winner SF 1",
-    teamBName: "Winner SF 2",
-  })
-
-  return items
-}
-
-function mergeSchedules(
-  resolved: ResolvedMatchMeta[],
-  existing: MatchScheduleEntry[] | undefined,
-  defaultVenue: string,
-): Record<string, MatchScheduleEntry> {
-  const existingMap = new Map<string, MatchScheduleEntry>()
-  for (const entry of existing ?? []) {
-    existingMap.set(entry.matchId, entry)
-  }
-
-  const record: Record<string, MatchScheduleEntry> = {}
-  for (const m of resolved) {
-    const prev = existingMap.get(m.matchId)
-    record[m.matchId] = {
-      matchId: m.matchId,
-      stage: m.stage,
-      label: m.label,
-      date: prev?.date ?? "",
-      startTime: prev?.startTime ?? "",
-      endTime: prev?.endTime ?? "",
-      venue: prev?.venue ?? defaultVenue,
-    }
-  }
-  return record
+  tournamentId: string
+  defaultVenue: string
+  matches: MatchScheduleApiItem[]
+  loading?: boolean
+  isSaving?: boolean
+  error?: string | null
+  onSaveSchedule: (payload: SaveTournamentScheduleApiPayload) => Promise<void>
 }
 
 export default function TournamentOrganizationView({
-  tournament,
+  tournamentId,
+  defaultVenue,
+  matches,
+  loading = false,
+  isSaving = false,
+  error = null,
   onSaveSchedule,
 }: TournamentOrganizationViewProps) {
-  const defaultVenue = tournament.pitchName
-    ? `${tournament.venue} — ${tournament.pitchName}`
-    : tournament.venue
-
-  const resolvedMatches = useMemo(
-    () => buildMatchesForTournament(tournament),
-    [tournament],
-  )
-
-  const [scheduleMap, setScheduleMap] = useState<Record<string, MatchScheduleEntry>>(() =>
-    mergeSchedules(resolvedMatches, tournament.matchSchedules, defaultVenue),
-  )
+  const [scheduleMap, setScheduleMap] = useState<
+    Record<string, { date: string; startTime: string; endTime: string; venue: string }>
+  >({})
   const [stageFilter, setStageFilter] = useState<string>("ALL")
   const [savedSuccess, setSavedSuccess] = useState(false)
 
   useEffect(() => {
-    setScheduleMap(mergeSchedules(resolvedMatches, tournament.matchSchedules, defaultVenue))
+    const next: Record<string, { date: string; startTime: string; endTime: string; venue: string }> = {}
+    for (const m of matches) {
+      next[m.matchId] = {
+        date: m.date || "",
+        startTime: m.startTime || "",
+        endTime: m.endTime || "",
+        venue: m.venue || defaultVenue,
+      }
+    }
+    setScheduleMap(next)
     setStageFilter("ALL")
     setSavedSuccess(false)
-  }, [tournament.id, resolvedMatches, tournament.matchSchedules, defaultVenue])
+  }, [tournamentId, matches, defaultVenue])
 
   const stages = useMemo(() => {
     const unique: string[] = []
-    for (const m of resolvedMatches) {
+    for (const m of matches) {
       if (!unique.includes(m.stage)) unique.push(m.stage)
     }
     return unique
-  }, [resolvedMatches])
+  }, [matches])
 
   const visibleMatches = useMemo(
-    () =>
-      stageFilter === "ALL"
-        ? resolvedMatches
-        : resolvedMatches.filter((m) => m.stage === stageFilter),
-    [resolvedMatches, stageFilter],
+    () => (stageFilter === "ALL" ? matches : matches.filter((m) => m.stage === stageFilter)),
+    [matches, stageFilter],
   )
 
   const scheduledCount = useMemo(() => {
-    return resolvedMatches.filter((m) => {
+    return matches.filter((m) => {
       const s = scheduleMap[m.matchId]
       return Boolean(s && s.date && s.startTime && s.endTime && s.venue.trim())
     }).length
-  }, [resolvedMatches, scheduleMap])
+  }, [matches, scheduleMap])
 
   function handleFieldChange(
     matchId: string,
@@ -180,7 +72,7 @@ export default function TournamentOrganizationView({
     setScheduleMap((prev) => ({
       ...prev,
       [matchId]: {
-        ...prev[matchId],
+        ...(prev[matchId] || { date: "", startTime: "", endTime: "", venue: defaultVenue }),
         [field]: value,
       },
     }))
@@ -190,10 +82,10 @@ export default function TournamentOrganizationView({
   function handleApplyDefaultVenue() {
     setScheduleMap((prev) => {
       const next = { ...prev }
-      for (const m of resolvedMatches) {
+      for (const m of matches) {
         if (!next[m.matchId]?.venue?.trim()) {
           next[m.matchId] = {
-            ...next[m.matchId],
+            ...(next[m.matchId] || { date: "", startTime: "", endTime: "", venue: "" }),
             venue: defaultVenue,
           }
         }
@@ -203,16 +95,45 @@ export default function TournamentOrganizationView({
     setSavedSuccess(false)
   }
 
-  function handleSave(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    const entries = resolvedMatches.map((m) => scheduleMap[m.matchId])
-    onSaveSchedule(entries)
-    setSavedSuccess(true)
-    setTimeout(() => setSavedSuccess(false), 3000)
+    const payload: SaveTournamentScheduleApiPayload = {
+      schedules: matches.map((m) => {
+        const s = scheduleMap[m.matchId] || { date: "", startTime: "", endTime: "", venue: "" }
+        return {
+          matchId: m.matchId,
+          date: s.date,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          venue: s.venue,
+        }
+      }),
+    }
+    try {
+      await onSaveSchedule(payload)
+      setSavedSuccess(true)
+      setTimeout(() => setSavedSuccess(false), 3000)
+    } catch {
+      // Error surfaced via parent error banner
+    }
+  }
+
+  if (loading && matches.length === 0) {
+    return (
+      <div className="rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-12 text-center font-mono text-xs text-[#8E8E93]">
+        Loading match schedule...
+      </div>
+    )
   }
 
   return (
     <form onSubmit={handleSave} className="space-y-5">
+      {error && (
+        <div className="rounded-xl border border-[#A60E13]/60 bg-[#A60E13]/15 px-4 py-3 font-mono text-xs text-[#FF6B70]">
+          ⚠️ {error}
+        </div>
+      )}
+
       {/* ---------------- TOP ORGANIZATION TOOLBAR ---------------- */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-[#1F1F24] bg-[#0A0A0A] p-4 sm:p-5 shadow-xl">
         <div>
@@ -228,11 +149,9 @@ export default function TournamentOrganizationView({
           <span className="rounded-xl border border-[#1F1F24] bg-[#000000] px-3 py-1.5 font-mono text-xs text-[#8E8E93]">
             Scheduled:{" "}
             <strong
-              className={
-                scheduledCount === resolvedMatches.length ? "text-emerald-400" : "text-white"
-              }
+              className={scheduledCount === matches.length && matches.length > 0 ? "text-emerald-400" : "text-white"}
             >
-              {scheduledCount} / {resolvedMatches.length}
+              {scheduledCount} / {matches.length}
             </strong>
           </span>
 
@@ -246,9 +165,12 @@ export default function TournamentOrganizationView({
 
           <button
             type="submit"
-            className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#A60E13] px-4 py-1.5 font-mono text-xs font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer active:scale-95 shadow-md shadow-[#A60E13]/30"
+            disabled={isSaving}
+            className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#A60E13] px-4 py-1.5 font-mono text-xs font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer active:scale-95 shadow-md shadow-[#A60E13]/30 disabled:opacity-60"
           >
-            <span>{savedSuccess ? "✓ Schedule Saved" : "Save Schedule"}</span>
+            <span>
+              {isSaving ? "Saving..." : savedSuccess ? "✓ Schedule Saved" : "Save Schedule"}
+            </span>
           </button>
         </div>
       </div>
@@ -264,11 +186,11 @@ export default function TournamentOrganizationView({
               : "border border-[#1F1F24] bg-[#0A0A0A] text-[#8E8E93] hover:text-white"
           }`}
         >
-          All Fixtures ({resolvedMatches.length})
+          All Fixtures ({matches.length})
         </button>
 
         {stages.map((stage) => {
-          const count = resolvedMatches.filter((m) => m.stage === stage).length
+          const count = matches.filter((m) => m.stage === stage).length
           return (
             <button
               key={stage}
@@ -290,9 +212,6 @@ export default function TournamentOrganizationView({
       <div className="space-y-3.5">
         {visibleMatches.map((match) => {
           const entry = scheduleMap[match.matchId] || {
-            matchId: match.matchId,
-            stage: match.stage,
-            label: match.label,
             date: "",
             startTime: "",
             endTime: "",
@@ -316,7 +235,6 @@ export default function TournamentOrganizationView({
                     : "border-[#1F1F24]"
               }`}
             >
-              {/* Match Identity Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1F1F24] pb-3 mb-4">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span className="rounded-lg bg-[#A60E13]/20 border border-[#A60E13]/40 px-2.5 py-0.5 font-mono text-[10px] font-black uppercase text-[#A60E13]">
@@ -327,31 +245,9 @@ export default function TournamentOrganizationView({
                   </span>
 
                   <div className="flex items-center gap-2 text-sm font-sans font-bold text-white">
-                    <span className="inline-flex items-center gap-1.5">
-                      {match.teamACode && (
-                        <span
-                          className="inline-flex h-5 w-7 items-center justify-center rounded font-mono text-[9px] font-black text-white"
-                          style={{ backgroundColor: match.teamAColor || "#A60E13" }}
-                        >
-                          {match.teamACode}
-                        </span>
-                      )}
-                      <span>{match.teamAName}</span>
-                    </span>
-
+                    <span>{match.teamAName || "TBD (Seed A)"}</span>
                     <span className="font-mono text-[10px] text-[#A60E13] px-1">VS</span>
-
-                    <span className="inline-flex items-center gap-1.5">
-                      {match.teamBCode && (
-                        <span
-                          className="inline-flex h-5 w-7 items-center justify-center rounded font-mono text-[9px] font-black text-white"
-                          style={{ backgroundColor: match.teamBColor || "#1D4ED8" }}
-                        >
-                          {match.teamBCode}
-                        </span>
-                      )}
-                      <span>{match.teamBName}</span>
-                    </span>
+                    <span>{match.teamBName || "TBD (Seed B)"}</span>
                   </div>
                 </div>
 
@@ -372,7 +268,6 @@ export default function TournamentOrganizationView({
                 </div>
               </div>
 
-              {/* Match Schedule Inputs: Date, Start Time, Finish Time, Venue */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 text-xs">
                 <div className="lg:col-span-3">
                   <label className="block font-mono text-[10px] uppercase text-[#8E8E93] mb-1">

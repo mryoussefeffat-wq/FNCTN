@@ -4,8 +4,15 @@ import TournamentCard from "./TournamentCard"
 import LiveMatchModal from "./LiveMatchModal"
 import TournamentHubModal from "./TournamentHubModal"
 import ContactSection from "./ContactSection"
+import NoirMascotStage from "./NoirMascotStage"
+import LegalDocumentModal, { type LegalDocumentTab } from "./LegalDocumentModal"
 import { scrollToElement } from "../utils/formatters"
 import { CORPORATE_SPONSORS } from "../utils/constants"
+import {
+  STATIC_ASSETS,
+  getTournamentFallbackImage,
+  LANDING_PLATFORM_STATS,
+} from "../data/staticAssets"
 import type { TournamentEvent, EventStatusTab } from "../types/tournament"
 import { useLandingShowcase } from "../hooks/useLandingShowcase"
 
@@ -32,6 +39,13 @@ export default function LandingPage({
     useState<"live_match" | "tournament_hub" | null>(null)
   const [selectedTournament, setSelectedTournament] =
     useState<TournamentEvent | null>(null)
+  const [legalModalOpen, setLegalModalOpen] = useState(false)
+  const [legalModalTab, setLegalModalTab] = useState<LegalDocumentTab>("terms")
+
+  function openLegalModal(tab: LegalDocumentTab) {
+    setLegalModalTab(tab)
+    setLegalModalOpen(true)
+  }
 
   // Consume dynamic tournament showcase from GET /api/public/landing via Tier C 10-minute cache hook
   const {
@@ -65,14 +79,11 @@ export default function LandingPage({
       <header className="sticky top-0 z-40 border-b border-[#1F1F24] bg-[#000000]/95 backdrop-blur-xl transition-all">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-8 sm:py-4">
           {/* Logo: Complete wordmark FNCTN in White clean sans-serif */}
-          <button
-            type="button"
+          <Logo
+            size="text-2xl sm:text-3xl"
             onClick={() => handleNavClick("home")}
-            className="flex items-center gap-2 text-left cursor-pointer min-h-[44px]"
-            aria-label="FNCTN Home"
-          >
-            <Logo size="text-2xl sm:text-3xl" />
-          </button>
+            className="min-h-[44px]"
+          />
 
           {/* Desktop Nav Links */}
           <nav className="hidden items-center gap-7 lg:gap-8 md:flex">
@@ -264,8 +275,14 @@ export default function LandingPage({
       >
         <div className="absolute inset-0 z-0">
           <img
-            src="/stadium_hero.jpg"
+            src={STATIC_ASSETS.stadiumHero}
             alt="Futuristic floodlit university tournament stadium"
+            onError={(e) => {
+              const img = e.currentTarget
+              if (img.dataset.fallbackApplied) return
+              img.dataset.fallbackApplied = "1"
+              img.src = STATIC_ASSETS.tournamentDefault
+            }}
             className="h-full w-full object-cover object-center opacity-30 sm:opacity-35"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/85 to-transparent" />
@@ -285,10 +302,12 @@ export default function LandingPage({
               </div>
 
               {/* Main Headline */}
-              <h1 className="mt-5 sm:mt-6 font-sans font-black text-3xl leading-[1.08] text-white sm:text-5xl md:text-6xl lg:text-7xl">
-                COLLEGE SPORTS, <br />
-                <span className="text-[#A60E13]">REDEFINED.</span> <br />
-                COMPETE. CHEER. GET SCOUTED.
+              <h1 className="mt-5 sm:mt-6 font-sans font-black text-3xl leading-[1.08] text-white sm:text-4xl md:text-5xl lg:text-[3.5rem]">
+                Universities. Teams.{" "}
+                <span className="text-[#A60E13]">Competition. Community.</span>
+                <span className="mt-2.5 block text-xl sm:text-2xl md:text-3xl lg:text-[2.15rem] tracking-tight text-white">
+                  COMPETE. CHEER. GET SCOUTED.
+                </span>
               </h1>
 
               <p className="mt-4 sm:mt-6 max-w-xl text-sm leading-relaxed text-white/80 sm:text-base sm:leading-relaxed lg:text-lg font-normal">
@@ -373,8 +392,17 @@ export default function LandingPage({
                   {/* Tournament Image Banner */}
                   <div className="relative mt-3.5 h-36 w-full overflow-hidden rounded-xl bg-[#000000]">
                     <img
-                      src={featuredTournament.image}
+                      src={
+                        featuredTournament.image ||
+                        getTournamentFallbackImage(featuredTournament.sport)
+                      }
                       alt={featuredTournament.title}
+                      onError={(e) => {
+                        const img = e.currentTarget
+                        if (img.dataset.fallbackApplied) return
+                        img.dataset.fallbackApplied = "1"
+                        img.src = getTournamentFallbackImage(featuredTournament.sport)
+                      }}
                       className="h-full w-full object-cover opacity-70"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/30 to-transparent" />
@@ -560,7 +588,7 @@ export default function LandingPage({
       >
         <div className="mx-auto max-w-7xl px-4 sm:px-8">
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
-            <div className="lg:col-span-6">
+            <div className="lg:col-span-7">
               <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#8E8E93]">
                 About FNCTN
               </span>
@@ -586,59 +614,54 @@ export default function LandingPage({
 
               {/* 3 Pillars */}
               <div className="mt-6 sm:mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-                <div className="rounded-xl border border-[#1F1F24] bg-[#0A0A0A] p-4">
-                  <p className="font-sans text-2xl font-bold text-[#A60E13]">16+</p>
-                  <p className="mt-1 text-xs font-semibold text-white">
-                    Universities
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-[#8E8E93]">
-                    Unified league standings
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[#1F1F24] bg-[#0A0A0A] p-4">
-                  <p className="font-sans text-2xl font-bold text-[#A60E13]">
-                    2,500+
-                  </p>
-                  <p className="mt-1 text-xs font-semibold text-white">Athletes</p>
-                  <p className="mt-0.5 text-[11px] text-[#8E8E93]">
-                    Verified competition IDs
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[#1F1F24] bg-[#0A0A0A] p-4">
-                  <p className="font-sans text-2xl font-bold text-[#A60E13]">45+</p>
-                  <p className="mt-1 text-xs font-semibold text-white">Scouts</p>
-                  <p className="mt-0.5 text-[11px] text-[#8E8E93]">
-                    Direct scouting trials
-                  </p>
-                </div>
+                {LANDING_PLATFORM_STATS.map((stat) => (
+                  <div
+                    key={stat.label}
+                    className="rounded-xl border border-[#1F1F24] bg-[#0A0A0A] p-4"
+                  >
+                    <p className="font-sans text-2xl font-bold text-[#A60E13]">
+                      {stat.value}
+                    </p>
+                    <p className="mt-1 text-xs font-semibold text-white">
+                      {stat.label}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#8E8E93]">
+                      {stat.sublabel}
+                    </p>
+                  </div>
+                ))}
               </div>
             </div>
 
-            <div className="lg:col-span-6">
-              <div className="space-y-4">
-                <div className="rounded-2xl border border-[#A60E13]/40 bg-[#0A0A0A] p-5 sm:p-6">
-                  <h3 className="font-sans font-semibold text-xl sm:text-2xl text-white">
-                    Why University Athletics Matter
-                  </h3>
-                  <p className="mt-2 text-xs sm:text-sm leading-relaxed text-white/80 font-normal">
-                    In premier sporting nations, collegiate leagues are the
-                    bedrock of national teams and pro drafts. FNCTN is
-                    establishing that exact pipeline right here in Egypt,
-                    combining academic prestige with championship athletics.
-                  </p>
-                </div>
+            {/* Official Mascot Noir Interactive Stage */}
+            <div className="lg:col-span-5">
+              <NoirMascotStage />
+            </div>
+          </div>
 
-                <div className="rounded-2xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-6">
-                  <h4 className="font-sans text-xs font-semibold uppercase tracking-wider text-white">
-                    Verified Digital Scorekeeping
-                  </h4>
-                  <p className="mt-1 text-xs sm:text-sm leading-relaxed text-white/80 font-normal">
-                    Pitch-side tournament officials utilize official controllers
-                    to log points, fouls, and match outcomes in real time,
-                    synchronizing directly with our public fan portal.
-                  </p>
-                </div>
-              </div>
+          {/* Balanced Feature Pillars Below */}
+          <div className="mt-8 sm:mt-10 grid grid-cols-1 gap-4 md:grid-cols-2 sm:gap-6">
+            <div className="rounded-2xl border border-[#A60E13]/40 bg-[#0A0A0A] p-5 sm:p-6">
+              <h3 className="font-sans font-semibold text-xl sm:text-2xl text-white">
+                Why University Athletics Matter
+              </h3>
+              <p className="mt-2 text-xs sm:text-sm leading-relaxed text-white/80 font-normal">
+                In premier sporting nations, collegiate leagues are the
+                bedrock of national teams and pro drafts. FNCTN is
+                establishing that exact pipeline right here in Egypt,
+                combining academic prestige with championship athletics.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-6">
+              <h4 className="font-sans text-xs font-semibold uppercase tracking-wider text-white">
+                Verified Digital Scorekeeping
+              </h4>
+              <p className="mt-2 text-xs sm:text-sm leading-relaxed text-white/80 font-normal">
+                Pitch-side tournament officials utilize official controllers
+                to log points, fouls, and match outcomes in real time,
+                synchronizing directly with our public fan portal.
+              </p>
             </div>
           </div>
         </div>
@@ -691,15 +714,15 @@ export default function LandingPage({
                   02
                 </span>
                 <h3 className="mt-4 sm:mt-5 font-sans font-semibold text-xl sm:text-2xl text-white">
-                  Upload ID
+                  Verify ID &amp; Medical
                 </h3>
                 <p className="mt-2 text-xs leading-relaxed text-white/80 font-normal">
-                  Upload a photo of your official University Student ID and
-                  National ID for tournament verification.
+                  Submit your National ID credentials and complete your medical
+                  fitness clearance for official tournament eligibility.
                 </p>
               </div>
               <div className="mt-5 font-mono text-[10px] uppercase text-[#A60E13] font-bold">
-                ✓ Eligibility guaranteed
+                ✓ ID &amp; Medical Clearance
               </div>
             </div>
 
@@ -783,7 +806,10 @@ export default function LandingPage({
         <div className="mx-auto max-w-7xl px-4 sm:px-8">
           <div className="flex flex-col items-center justify-between gap-6 md:flex-row">
             <div className="flex items-center gap-3">
-              <Logo size="text-2xl sm:text-3xl" />
+              <Logo
+                size="text-2xl sm:text-3xl"
+                onClick={() => handleNavClick("home")}
+              />
               <span className="border-l border-[#1F1F24] pl-3 text-xs text-[#8E8E93]">
                 Egyptian University Sports Network
               </span>
@@ -831,7 +857,7 @@ export default function LandingPage({
                   onClick={onOpenOrganizerPortal}
                   className="font-mono text-xs text-[#8E8E93] hover:text-[#A60E13] cursor-pointer min-h-[40px] flex items-center transition"
                 >
-                  ⚽ Committee Pitch Tools
+                  Staff
                 </button>
               )}
               {onOpenUniversityPortal && (
@@ -850,10 +876,42 @@ export default function LandingPage({
               Tournament Site.
             </div>
           </div>
+
+          {/* Legal & Compliance Footer Row */}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-[#1F1F24]/70 pt-5 font-mono text-[11px] text-[#8E8E93]">
+            <button
+              type="button"
+              onClick={() => openLegalModal("terms")}
+              className="hover:text-white transition cursor-pointer"
+            >
+              Terms &amp; Conditions
+            </button>
+            <button
+              type="button"
+              onClick={() => openLegalModal("privacy")}
+              className="hover:text-white transition cursor-pointer"
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => openLegalModal("waiver")}
+              className="hover:text-white transition cursor-pointer"
+            >
+              Athlete Liability &amp; Media Waiver
+            </button>
+          </div>
         </div>
       </footer>
 
       {/* ---------------- PUBLIC MODALS ---------------- */}
+      <LegalDocumentModal
+        isOpen={legalModalOpen}
+        activeTab={legalModalTab}
+        onTabChange={setLegalModalTab}
+        onClose={() => setLegalModalOpen(false)}
+      />
+
       <LiveMatchModal
         isOpen={activeModal === "live_match"}
         onClose={() => setActiveModal(null)}

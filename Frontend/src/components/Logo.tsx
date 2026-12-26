@@ -1,8 +1,10 @@
-interface LogoProps {
+interface BrandLogoProps {
   size?: string
   subtitle?: string
   className?: string
   showIcon?: boolean
+  onClick?: () => void
+  clickable?: boolean
 }
 
 /**
@@ -42,19 +44,31 @@ export function FnIcon({
 }
 
 /**
- * Full Logo: Complete wordmark FNCTN in clean White (#FFFFFF) sans-serif Poppins.
+ * Shared FNCTN Brand Wordmark (`tracking-[0.06em]` = letter spacing 60).
+ * Clickable everywhere to navigate home (`/`) and smoothly scroll to top.
  */
-export default function Logo({
+export function BrandLogo({
   size = "text-2xl",
   subtitle,
   className = "",
   showIcon = false,
-}: LogoProps) {
-  return (
-    <div className={`inline-flex items-center gap-2.5 ${className}`}>
+  onClick,
+  clickable = true,
+}: BrandLogoProps) {
+  function handleLogoClick() {
+    if (onClick) {
+      onClick()
+    } else {
+      window.dispatchEvent(new CustomEvent("fnctn:navigate-home"))
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  const content = (
+    <>
       {showIcon && <FnIcon size="md" />}
       <span
-        className={`font-sans font-black ${size} leading-none tracking-tight text-white`}
+        className={`font-sans font-black ${size} leading-none tracking-[0.06em] text-white`}
       >
         FNCTN
       </span>
@@ -63,7 +77,23 @@ export default function Logo({
           {subtitle}
         </span>
       )}
-    </div>
+    </>
+  )
+
+  if (!clickable) {
+    return <div className={`inline-flex items-center gap-2.5 ${className}`}>{content}</div>
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleLogoClick}
+      aria-label="FNCTN Home"
+      className={`inline-flex items-center gap-2.5 text-left cursor-pointer transition-opacity hover:opacity-90 active:scale-[0.99] focus:outline-none ${className}`}
+    >
+      {content}
+    </button>
   )
 }
 
+export default BrandLogo
