@@ -1,4 +1,5 @@
 import type { TournamentEvent } from "../types/tournament"
+import { getTournamentFallbackImage } from "../data/staticAssets"
 
 interface TournamentCardProps {
   event: TournamentEvent
@@ -17,9 +18,15 @@ export default function TournamentCard({
       {/* Event Photo & Sport Badge */}
       <div className="relative h-44 sm:h-48 w-full overflow-hidden bg-[#000000]">
         <img
-          src={event.image}
+          src={event.image || getTournamentFallbackImage(event.sport)}
           alt={event.title}
           loading="lazy"
+          onError={(e) => {
+            const img = e.currentTarget
+            if (img.dataset.fallbackApplied) return
+            img.dataset.fallbackApplied = "1"
+            img.src = getTournamentFallbackImage(event.sport)
+          }}
           className="h-full w-full object-cover opacity-65 transition duration-500 group-hover:scale-105 group-hover:opacity-85"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/30 to-transparent" />

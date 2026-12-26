@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#151519"/>
+      <stop offset="50%" stop-color="#0B0B0D"/>
+      <stop offset="100%" stop-color="#1E0608"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="40%" r="55%">
+      <stop offset="0%" stop-color="#A60E13" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#A60E13" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#bg)"/>
+  <rect width="800" height="450" fill="url(#glow)"/>
+  <path d="M0 450 L210 0 L245 0 L35 450 Z" fill="#A60E13" opacity="0.14"/>
+  <path d="M560 450 L770 0 L800 0 L800 35 L595 450 Z" fill="#A60E13" opacity="0.12"/>
+  <rect x="60" y="55" width="680" height="340" rx="16" stroke="#27272E" stroke-width="2"/>
+  <text x="400" y="218" text-anchor="middle" fill="#FFFFFF" font-family="sans-serif" font-size="38" font-weight="900" letter-spacing="9">FNCTN</text>
+  <text x="400" y="250" text-anchor="middle" fill="#A60E13" font-family="monospace" font-size="13" font-weight="700" letter-spacing="4">EGYPTIAN COLLEGIATE ARENA</text>
+</svg>

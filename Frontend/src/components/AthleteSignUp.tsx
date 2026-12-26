@@ -1,6 +1,7 @@
 import { useState, useEffect, type FormEvent } from "react"
 import { registerAthlete, checkEmailAvailability } from "../services/auth"
 import { validateAthleteSignUp } from "../utils/validation"
+import LegalDocumentModal, { type LegalDocumentTab } from "./LegalDocumentModal"
 
 interface AthleteSignUpProps {
   onNavigateToLogin: () => void
@@ -19,6 +20,10 @@ export default function AthleteSignUp({
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
+  const [acceptedTermsPrivacy, setAcceptedTermsPrivacy] = useState(false)
+  const [acceptedWaiver, setAcceptedWaiver] = useState(false)
+  const [legalModalOpen, setLegalModalOpen] = useState(false)
+  const [legalModalTab, setLegalModalTab] = useState<LegalDocumentTab>("terms")
 
   const [loading, setLoading] = useState(false)
   const [isCheckingEmail, setIsCheckingEmail] = useState(false)
@@ -28,6 +33,21 @@ export default function AthleteSignUp({
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   const isPasswordValid = password.length >= 8
+  const allConsentsAccepted = acceptedTermsPrivacy && acceptedWaiver
+
+  function openLegalDocument(tab: LegalDocumentTab) {
+    setLegalModalTab(tab)
+    setLegalModalOpen(true)
+  }
+
+  function handleAcceptFromModal(tab: LegalDocumentTab) {
+    if (tab === "waiver") {
+      setAcceptedWaiver(true)
+    } else {
+      setAcceptedTermsPrivacy(true)
+    }
+    if (errorMessage) setErrorMessage(null)
+  }
 
   // Real-time debounced email availability check (350ms debounce)
   useEffect(() => {
@@ -81,6 +101,13 @@ export default function AthleteSignUp({
       return
     }
 
+    if (!acceptedTermsPrivacy || !acceptedWaiver) {
+      setErrorMessage(
+        "Please accept the Terms & Conditions, Privacy Policy, and Athlete Liability & Media Waiver to continue.",
+      )
+      return
+    }
+
     setLoading(true)
 
     try {
@@ -88,6 +115,21 @@ export default function AthleteSignUp({
         email,
         password,
       })
+
+      try {
+        localStorage.setItem(
+          "fnctn_signup_consents",
+          JSON.stringify({
+            email: result.email,
+            termsVersion: "1.0",
+            privacyVersion: "1.0",
+            waiverVersion: "1.0",
+            acceptedAt: new Date().toISOString(),
+          }),
+        )
+      } catch {
+        // Ignore storage restrictions
+      }
 
       setSuccessMessage(
         `Welcome aboard! Setting up your questionnaire...`,
@@ -354,11 +396,86 @@ export default function AthleteSignUp({
           </div>
         </label>
 
+        {/* Required Legal & Athlete Waiver Consents */}
+        <div className="space-y-2.5 rounded-xl border border-[#1F1F24] bg-[#0B0B0D] p-3.5 text-xs">
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              required
+              checked={acceptedTermsPrivacy}
+              onChange={(e) => {
+                setAcceptedTermsPrivacy(e.target.checked)
+                if (errorMessage) setErrorMessage(null)
+              }}
+              disabled={loading || Boolean(successMessage)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#27272E] accent-[#A60E13] cursor-pointer"
+            />
+            <span className="leading-snug text-white/85">
+              I agree to the{" "}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault()
+                  openLegalDocument("terms")
+                }}
+                className="font-semibold text-white underline decoration-[#A60E13] underline-offset-2 hover:text-[#A60E13] cursor-pointer"
+              >
+                Terms &amp; Conditions
+              </button>{" "}
+              and{" "}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault()
+                  openLegalDocument("privacy")
+                }}
+                className="font-semibold text-white underline decoration-[#A60E13] underline-offset-2 hover:text-[#A60E13] cursor-pointer"
+              >
+                Privacy Policy
+              </button>
+              . *
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              required
+              checked={acceptedWaiver}
+              onChange={(e) => {
+                setAcceptedWaiver(e.target.checked)
+                if (errorMessage) setErrorMessage(null)
+              }}
+              disabled={loading || Boolean(successMessage)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#27272E] accent-[#A60E13] cursor-pointer"
+            />
+            <span className="leading-snug text-white/85">
+              I accept the{" "}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault()
+                  openLegalDocument("waiver")
+                }}
+                className="font-semibold text-white underline decoration-[#A60E13] underline-offset-2 hover:text-[#A60E13] cursor-pointer"
+              >
+                Athlete Participation, Media &amp; Liability Waiver
+              </button>{" "}
+              for collegiate competitions. *
+            </span>
+          </label>
+        </div>
+
         {/* Submit Button */}
         <button
           type="submit"
-          disabled={loading || Boolean(successMessage) || isEmailTaken}
-          className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#A60E13] py-3.5 text-xs font-bold uppercase tracking-widest text-white transition hover:bg-[#BF1218] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer shadow-md shadow-[#A60E13]/30"
+          disabled={
+            loading ||
+            Boolean(successMessage) ||
+            isEmailTaken ||
+            !allConsentsAccepted
+          }
+          className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#A60E13] py-3.5 text-xs font-bold uppercase tracking-widest text-white transition hover:bg-[#BF1218] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer shadow-md shadow-[#A60E13]/30"
         >
           {loading ? (
             <>
@@ -408,6 +525,14 @@ export default function AthleteSignUp({
           university eligibility guidelines.
         </p>
       </div>
+
+      <LegalDocumentModal
+        isOpen={legalModalOpen}
+        activeTab={legalModalTab}
+        onTabChange={setLegalModalTab}
+        onClose={() => setLegalModalOpen(false)}
+        onAccept={handleAcceptFromModal}
+      />
     </div>
   )
 }

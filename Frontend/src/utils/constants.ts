@@ -2,18 +2,21 @@
  * Shared mock data, media assets, and constants for FNCTN frontend.
  */
 import type { TournamentEvent } from "../types/tournament"
+import { STATIC_ASSETS, getTournamentFallbackImage } from "../data/staticAssets"
+import {
+  EGYPTIAN_UNIVERSITIES,
+  OTHER_UNIVERSITY_OPTION,
+} from "../data/egyptianUniversities"
 
-export const STANDARD_ATHLETE_AVATAR = "/standard-athlete-avatar.jpg"
+export const STANDARD_ATHLETE_AVATAR = STATIC_ASSETS.athleteAvatar
 export const STANDARD_TEAM_LOGO = "/standard-team-crest.svg"
 export const STANDARD_UNIVERSITY_LOGO = "/standard-university-crest.svg"
 
 export const PLAYER_IMAGE = STANDARD_ATHLETE_AVATAR
 
-export const PITCH_IMAGE =
-  "https://images.unsplash.com/photo-1522778119026-d647f0596c20?w=800&h=500&fit=crop&auto=format"
+export const PITCH_IMAGE = STATIC_ASSETS.tournamentFootball
 
-export const CROWD_IMAGE =
-  "https://images.unsplash.com/photo-1629217855633-79a6925d6c47?w=800&h=500&fit=crop&auto=format"
+export const CROWD_IMAGE = STATIC_ASSETS.stadiumHero
 
 export const POPULAR_SPORTS = [
   "Football",
@@ -29,16 +32,8 @@ export const POPULAR_SPORTS = [
 ]
 
 export const UNIVERSITIES = [
-  "Cairo University",
-  "American University in Cairo (AUC)",
-  "German University in Cairo (GUC)",
-  "British University in Egypt (BUE)",
-  "Ain Shams University",
-  "Misr International University (MIU)",
-  "Modern Sciences and Arts University (MSA)",
-  "Helwan University",
-  "Alexandria University",
-  "Other / Unlisted",
+  ...EGYPTIAN_UNIVERSITIES,
+  OTHER_UNIVERSITY_OPTION,
 ]
 
 export const UPCOMING_GAMES = [
@@ -119,8 +114,7 @@ export const TOURNAMENTS: TournamentEvent[] = [
     ],
     rulesSummary:
       "Official 11v11 FIFA Rules · Knockout Stages · Full VAR Support on Finals",
-    image:
-      "https://images.unsplash.com/photo-1522778119026-d647f0596c20?w=800&h=500&fit=crop&auto=format",
+    image: getTournamentFallbackImage("Football"),
   },
   {
     id: "padel-masters",
@@ -151,8 +145,7 @@ export const TOURNAMENTS: TournamentEvent[] = [
     ],
     rulesSummary:
       "FIP Regulation Scoring · Best of 3 Sets · Golden Point Active",
-    image:
-      "https://images.unsplash.com/photo-1554068865-24cecd4e34b8?w=800&h=500&fit=crop&auto=format",
+    image: getTournamentFallbackImage("Padel"),
   },
   {
     id: "basketball-masters",
@@ -182,8 +175,7 @@ export const TOURNAMENTS: TournamentEvent[] = [
     ],
     rulesSummary:
       "FIBA Standard 4x10 Min Quarters · 24-second Shot Clock · 3-Referee Crew",
-    image:
-      "https://images.unsplash.com/photo-1546519638-68e109498ffc?w=800&h=500&fit=crop&auto=format",
+    image: getTournamentFallbackImage("Basketball"),
   },
   {
     id: "sprint-showcase",
@@ -212,8 +204,7 @@ export const TOURNAMENTS: TournamentEvent[] = [
     ],
     rulesSummary:
       "Electronic Timing (FAT) · Certified Track Surface · Direct Scouting Radar",
-    image:
-      "https://images.unsplash.com/photo-1517466787929-bc90951d0974?w=800&h=500&fit=crop&auto=format",
+    image: getTournamentFallbackImage("Track & Field"),
   },
   {
     id: "winter-cup-25",
@@ -243,8 +234,7 @@ export const TOURNAMENTS: TournamentEvent[] = [
     ],
     rulesSummary:
       "Full 16-team bracket tournament completed with 32,000 physical attendees.",
-    image:
-      "https://images.unsplash.com/photo-1629217855633-79a6925d6c47?w=800&h=500&fit=crop&auto=format",
+    image: getTournamentFallbackImage("Football"),
   },
   {
     id: "autumn-hoops-25",
@@ -273,7 +263,6 @@ export const TOURNAMENTS: TournamentEvent[] = [
     ],
     rulesSummary:
       "Official FIBA 3x3 half-court rules with sudden death overtime.",
-    image:
-      "https://images.unsplash.com/photo-1546519638-68e109498ffc?w=800&h=500&fit=crop&auto=format",
+    image: getTournamentFallbackImage("Basketball"),
   },
 ]

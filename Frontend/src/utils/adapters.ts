@@ -5,7 +5,7 @@
 
 import type { FeaturedTournamentItem } from "../types/api"
 import type { TournamentEvent, EventStatusTab } from "../types/tournament"
-import { PITCH_IMAGE } from "./constants"
+import { getTournamentFallbackImage } from "../data/staticAssets"
 
 /**
  * Formats two ISO date strings into a readable range (e.g., "Oct 15 – Oct 28, 2026").
@@ -96,6 +96,6 @@ export function mapFeaturedTournamentToEvent(item: FeaturedTournamentItem): Tour
     ],
     rulesSummary:
       "Official Collegiate Regulations · Knockout Stages · Full University Rosters",
-    image: item.coverImageUrl || PITCH_IMAGE,
+    image: item.coverImageUrl || getTournamentFallbackImage(item.sport),
   }
 }
