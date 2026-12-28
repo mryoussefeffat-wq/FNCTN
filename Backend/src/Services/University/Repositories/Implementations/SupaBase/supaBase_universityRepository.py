@@ -268,6 +268,21 @@ class SupaBaseUniversityRepository(UniversityRepositoryInterface):
             print(f"[WARN] Failed to generate signed URL for document '{val}': {ex}")
             return f"https://zgovjeanftxcpqtjqimd.supabase.co/storage/v1/object/public/athlete-documents/{val}"
 
+    def get_team_university_id(self, team_id: str) -> Optional[str]:
+        if not is_valid_uuid(team_id):
+            return None
+        res = (
+            self.client.table("teams")
+            .select("university_id")
+            .eq("id", team_id)
+            .is_("deleted_at", "null")
+            .limit(1)
+            .execute()
+        )
+        if res.data and res.data[0].get("university_id"):
+            return str(res.data[0]["university_id"])
+        return None
+
     def get_student_queue(self, university_id: Optional[str]) -> Dict[str, Any]:
         students = []
         uni_name = "University Directorate"

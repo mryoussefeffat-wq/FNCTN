@@ -1,4 +1,4 @@
-import { useState, useEffect, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { POPULAR_SPORTS } from "../utils/constants"
 import {
   EGYPTIAN_UNIVERSITIES,
@@ -6,8 +6,7 @@ import {
 } from "../data/egyptianUniversities"
 import UniversityCombobox from "./UniversityCombobox"
 import { validateAthleteOnboarding } from "../utils/validation"
-import { submitAthleteOnboarding } from "../services/authService"
-import { apiClient } from "../services/apiClient"
+import { useAuth } from "../context/AuthContext"
 import type { ApiProblemDetails } from "../types/api"
 
 export interface AthleteProfileData {
@@ -23,10 +22,8 @@ export interface AthleteProfileData {
 }
 
 interface AthleteOnboardingProps {
-  initialData: {
-    email: string
-    userId?: string
-    tempToken?: string
+  initialData?: {
+    email?: string
   }
   onComplete: (profile: AthleteProfileData) => void
 }
@@ -35,8 +32,9 @@ export default function AthleteOnboarding({
   initialData,
   onComplete,
 }: AthleteOnboardingProps) {
-  const [firstName, setFirstName] = useState("")
-  const [lastName, setLastName] = useState("")
+  const { user, completeOnboarding } = useAuth()
+  const [firstName, setFirstName] = useState(user?.firstName || "")
+  const [lastName, setLastName] = useState(user?.lastName || "")
   const [phoneNumber, setPhoneNumber] = useState("")
   const [gender, setGender] = useState("Male")
   const [age, setAge] = useState("20")
@@ -47,17 +45,6 @@ export default function AthleteOnboarding({
 
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
-
-  // Persist tempToken into apiClient session if supplied via props or storage
-  useEffect(() => {
-    const token =
-      initialData.tempToken ||
-      localStorage.getItem("fnctn_temp_token") ||
-      apiClient.getStoredToken()
-    if (token) {
-      apiClient.setStoredToken(token)
-    }
-  }, [initialData.tempToken])
 
   function toggleSport(sport: string) {
     setSelectedSports((prev) => {
@@ -107,56 +94,24 @@ export default function AthleteOnboarding({
     setIsSubmitting(true)
 
     try {
-      let pendingUserId = initialData.userId
-      let pendingEmail = initialData.email
-      try {
-        const raw = localStorage.getItem("fnctn_pending_user")
-        if (raw) {
-          const parsed = JSON.parse(raw)
-          if (!pendingUserId && parsed.userId) pendingUserId = parsed.userId
-          if (!pendingEmail && parsed.email) pendingEmail = parsed.email
-        }
-      } catch {
-        // ignore json error
-      }
-
-      const tokenToUse =
-        initialData.tempToken ||
-        localStorage.getItem("fnctn_temp_token") ||
-        apiClient.getStoredToken() ||
-        undefined
-      const userIdToUse = pendingUserId || undefined
-
-      if (tokenToUse) {
-        apiClient.setStoredToken(tokenToUse)
-      }
-
       const numAge = parseInt(age.trim(), 10) || 20
       const genderEnum = (gender === "Female" ? "Female" : "Male") as "Male" | "Female"
 
-      const res = await submitAthleteOnboarding(
-        {
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          phoneNumber: phoneNumber.trim(),
-          gender: genderEnum,
-          age: numAge,
-          sports: selectedSports,
-          university: finalUniversity,
-          bio: bio.trim(),
-        },
-        tokenToUse,
-        userIdToUse,
-      )
-
-      if (res?.accessToken) {
-        apiClient.setStoredToken(res.accessToken)
-      }
+      const res = await completeOnboarding({
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        phoneNumber: phoneNumber.trim(),
+        gender: genderEnum,
+        age: numAge,
+        sports: selectedSports,
+        university: finalUniversity,
+        bio: bio.trim(),
+      })
 
       onComplete({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        email: pendingEmail || initialData.email || "athlete@fnctn.eg",
+        email: res.user.email || user?.email || initialData?.email || "",
         phoneNumber: phoneNumber.trim(),
         gender,
         age: age.trim(),

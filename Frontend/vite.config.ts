@@ -1,9 +1,14 @@
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
+import fs from "node:fs"
 import path from "node:path"
 
 import siteConfiguration from "./.figma/make/site.json"
+
+// Canonicalize root path casing on Windows (e.g., `frontend` -> `Frontend`) so
+// Vite 8 / Rolldown never bundles duplicate React copies across casing mismatches.
+const canonicalRoot = fs.realpathSync.native(__dirname)
 
 // Vite config — https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -11,6 +16,7 @@ export default defineConfig(({ mode }) => {
   const emitSourcemaps = mode === "development"
 
   return {
+    root: canonicalRoot,
     base: process.env.FIGMA_PUBLIC_URL
       ? `${process.env.FIGMA_PUBLIC_URL}/`
       : "/",
@@ -28,9 +34,9 @@ export default defineConfig(({ mode }) => {
       figmaMakeKitPlugin({ storiesGlob: "/src/**/*.stories.{ts,tsx,js,jsx}" }),
     ],
     resolve: {
-      dedupe: ["react", "react-dom"],
+      dedupe: ["react", "react-dom", "react-router", "react-router-dom"],
       alias: {
-        "@": path.resolve(__dirname, "./src"),
+        "@": path.resolve(canonicalRoot, "./src"),
       },
     },
     optimizeDeps: {
@@ -40,6 +46,7 @@ export default defineConfig(({ mode }) => {
         "react-dom/client",
         "react/jsx-runtime",
         "react/jsx-dev-runtime",
+        "react-router-dom",
       ],
     },
     server: {

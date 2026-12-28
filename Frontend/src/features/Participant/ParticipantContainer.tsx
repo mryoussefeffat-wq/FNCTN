@@ -40,14 +40,14 @@ export default function ParticipantContainer({
       if (savedTab && ["dashboard", "profile"].includes(savedTab)) {
         return savedTab
       }
-    } catch {}
+    } catch { }
     return "dashboard"
   })
 
   useEffect(() => {
     try {
       localStorage.setItem("fnctn_athlete_active_tab", activeTab)
-    } catch {}
+    } catch { }
   }, [activeTab])
 
   // Live queries to /api/athlete/dashboard and /api/athlete/profile (Team Hub deactivated)
@@ -125,6 +125,17 @@ export default function ParticipantContainer({
 
 
   async function handleSaveProfile(updated: AthleteProfile) {
+    const parseNonNegativeInt = (val: unknown): number | null => {
+      if (val === null || val === undefined || val === "") return null
+      const num = typeof val === "number" ? val : parseInt(String(val), 10)
+      return !isNaN(num) && num >= 0 ? num : null
+    }
+    const parsePositiveInt = (val: unknown): number | null => {
+      if (val === null || val === undefined || val === "") return null
+      const num = typeof val === "number" ? val : parseInt(String(val), 10)
+      return !isNaN(num) && num > 0 ? num : null
+    }
+
     const payload: UpdateAthleteProfilePayload = {
       university: updated.university,
       phone: updated.phone,
@@ -136,26 +147,12 @@ export default function ParticipantContainer({
       nationalIdNumber: updated.nationalIdNumber,
       sports: updated.sports,
       primaryPosition: updated.primaryPosition,
-      jerseyNumber:
-        typeof updated.jerseyNumber === "number" && !isNaN(updated.jerseyNumber)
-          ? updated.jerseyNumber
-          : typeof updated.jerseyNumber === "string" && (updated.jerseyNumber as string).trim() !== ""
-          ? parseInt(updated.jerseyNumber, 10) || undefined
-          : undefined,
+      jerseyNumber: parseNonNegativeInt(updated.jerseyNumber),
       dominantFoot: updated.dominantFoot,
-      heightCm:
-        typeof updated.heightCm === "number" && !isNaN(updated.heightCm)
-          ? updated.heightCm
-          : typeof updated.heightCm === "string" && (updated.heightCm as string).trim() !== ""
-          ? parseInt(updated.heightCm, 10) || undefined
-          : undefined,
-      weightKg:
-        typeof updated.weightKg === "number" && !isNaN(updated.weightKg)
-          ? updated.weightKg
-          : typeof updated.weightKg === "string" && (updated.weightKg as string).trim() !== ""
-          ? parseInt(updated.weightKg, 10) || undefined
-          : undefined,
+      heightCm: parsePositiveInt(updated.heightCm),
+      weightKg: parsePositiveInt(updated.weightKg),
       bio: updated.bio,
+      medicalClearance: updated.medicalClearance,
     }
     const saved = await updateProfile(payload)
 
@@ -166,12 +163,12 @@ export default function ParticipantContainer({
         roster: t.roster.map((m) =>
           m.id === updated.id
             ? {
-                ...m,
-                name: `${updated.firstName} ${updated.lastName}`.trim(),
-                position: updated.primaryPosition,
-                jerseyNumber: updated.jerseyNumber || 0,
-                verificationStatus: updated.overallVerificationStatus,
-              }
+              ...m,
+              name: `${updated.firstName} ${updated.lastName}`.trim(),
+              position: updated.primaryPosition,
+              jerseyNumber: updated.jerseyNumber || 0,
+              verificationStatus: updated.overallVerificationStatus,
+            }
             : m
         ),
       }))
@@ -192,9 +189,9 @@ export default function ParticipantContainer({
               subtitle="Athlete Portal"
               onClick={onBackToLanding}
             />
-            <span className="hidden sm:inline-block rounded-md border border-[#A60E13]/40 bg-[#A60E13]/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-[#A60E13]">
+            {/* <span className="hidden sm:inline-block rounded-md border border-[#A60E13]/40 bg-[#A60E13]/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-[#A60E13]">
               Collegiate Athlete Area
-            </span>
+            </span> */}
           </div>
 
           {/* Center Navigation Links (Desktop) */}
@@ -206,9 +203,8 @@ export default function ParticipantContainer({
                 setActiveTab("dashboard")
                 window.scrollTo({ top: 0, behavior: "smooth" })
               }}
-              className={`hover:text-[#A60E13] transition cursor-pointer ${
-                activeTab === "dashboard" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
-              }`}
+              className={`hover:text-[#A60E13] transition cursor-pointer ${activeTab === "dashboard" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
+                }`}
             >
               Player Dashboard
             </button>
@@ -220,15 +216,12 @@ export default function ParticipantContainer({
                 setActiveTab("profile")
                 window.scrollTo({ top: 0, behavior: "smooth" })
               }}
-              className={`flex items-center gap-1.5 hover:text-[#A60E13] transition cursor-pointer ${
-                activeTab === "profile" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
-              }`}
+              className={`flex items-center gap-1.5 hover:text-[#A60E13] transition cursor-pointer ${activeTab === "profile" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
+                }`}
             >
               <span>Profile &amp; ID</span>
-              {athlete.overallVerificationStatus === "verified" ? (
+              {athlete.overallVerificationStatus === "verified" && (
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              ) : (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#A60E13] animate-pulse" />
               )}
             </button>
           </nav>
@@ -314,9 +307,8 @@ export default function ParticipantContainer({
             setActiveTab("dashboard")
             window.scrollTo({ top: 0, behavior: "smooth" })
           }}
-          className={`flex min-h-[48px] flex-col items-center justify-center gap-1 py-1 transition-all active:scale-95 cursor-pointer ${
-            activeTab === "dashboard" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
-          }`}
+          className={`flex min-h-[48px] flex-col items-center justify-center gap-1 py-1 transition-all active:scale-95 cursor-pointer ${activeTab === "dashboard" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
+            }`}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V11z" />
@@ -330,9 +322,8 @@ export default function ParticipantContainer({
             setActiveTab("profile")
             window.scrollTo({ top: 0, behavior: "smooth" })
           }}
-          className={`flex min-h-[48px] flex-col items-center justify-center gap-1 py-1 transition-all active:scale-95 cursor-pointer ${
-            activeTab === "profile" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
-          }`}
+          className={`flex min-h-[48px] flex-col items-center justify-center gap-1 py-1 transition-all active:scale-95 cursor-pointer ${activeTab === "profile" ? "text-[#A60E13] font-bold" : "text-[#8E8E93]"
+            }`}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <rect x="3" y="4" width="18" height="16" rx="2" />

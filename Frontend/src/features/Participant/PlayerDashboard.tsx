@@ -144,8 +144,9 @@ export default function PlayerDashboard({
         </div>
       </section>
 
-      {/* ---------------- 2. IMPORTANT ALERTS FEED ---------------- */}
-      {activeAlerts.length > 0 && (
+      {/* ---------------- 2. IMPORTANT ALERTS FEED (DEACTIVATED) ---------------- */}
+      {/* Deactivated for the moment: Active Alerts & Pitch Notices */}
+      {false && activeAlerts.length > 0 && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="font-mono text-xs font-bold uppercase tracking-widest text-[#8E8E93]">

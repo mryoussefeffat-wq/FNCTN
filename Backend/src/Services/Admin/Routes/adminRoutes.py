@@ -5,6 +5,7 @@ FastAPI routes for executive platform telemetry, system health, user governance 
 
 from typing import Optional
 from fastapi import APIRouter, Depends, Query, status
+from Authentication.dependencies import AuthenticatedUser, require_admin_portal
 from Admin.Controllers.adminController import (
     get_admin_dashboard,
     get_users,
@@ -33,6 +34,7 @@ router = APIRouter(prefix="/admin", tags=["admin"])
     description="Returns aggregate counts of users, athletes, tournaments, active matches, fees, system health, and recent audit logs.",
 )
 async def admin_dashboard(
+    _admin: AuthenticatedUser = Depends(require_admin_portal),
     repo: AdminRepositoryInterface = Depends(get_admin_repo),
 ):
     return get_admin_dashboard(repo)
@@ -51,6 +53,7 @@ async def admin_users(
     role: Optional[str] = Query(default=None),
     status_filter: Optional[str] = Query(default=None, alias="status"),
     search: Optional[str] = Query(default=None),
+    _admin: AuthenticatedUser = Depends(require_admin_portal),
     repo: AdminRepositoryInterface = Depends(get_admin_repo),
 ):
     return get_users(
@@ -72,12 +75,13 @@ async def admin_users(
 async def admin_update_role(
     user_id: str,
     payload: UpdateUserRolePayload,
+    admin_user: AuthenticatedUser = Depends(require_admin_portal),
     repo: AdminRepositoryInterface = Depends(get_admin_repo),
 ):
     return update_user_role(
         user_id=user_id,
         payload=payload,
-        actor_email="admin@fnctn.eg",
+        actor_email=admin_user.email,
         repo=repo,
     )
 
@@ -91,11 +95,12 @@ async def admin_update_role(
 async def admin_update_status(
     user_id: str,
     payload: UpdateUserStatusPayload,
+    admin_user: AuthenticatedUser = Depends(require_admin_portal),
     repo: AdminRepositoryInterface = Depends(get_admin_repo),
 ):
     return update_user_status(
         user_id=user_id,
         payload=payload,
-        actor_email="admin@fnctn.eg",
+        actor_email=admin_user.email,
         repo=repo,
     )

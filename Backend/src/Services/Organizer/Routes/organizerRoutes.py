@@ -38,7 +38,14 @@ from Organizer.Controllers.organizerController import (
     update_roll_call,
     update_setup,
 )
-from Organizer.dependencies import get_organizer_repo, require_staff_role
+from Authentication.Repositories.Interfaces.authInterface import AuthRepositoryInterface
+from Authentication.dependencies import AuthenticatedUser, get_auth_repo
+from Organizer.dependencies import (
+    get_organizer_repo,
+    require_admin_role,
+    require_staff_role,
+    require_staff_user,
+)
 from Organizer.Repositories.Interfaces.organizerRepositoryInterface import (
     OrganizerRepositoryInterface,
 )
@@ -163,11 +170,11 @@ async def update_tournament_setup_endpoint(
 @router.delete(
     "/tournaments/{tournament_id}",
     status_code=status.HTTP_200_OK,
-    summary="Delete (soft-delete) tournament",
+    summary="Delete (soft-delete) tournament (ADMIN only)",
 )
 async def delete_tournament_endpoint(
     tournament_id: str,
-    _staff_id: str = Depends(require_staff_role),
+    _admin_id: str = Depends(require_admin_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return delete_tournament(tournament_id, repo)
@@ -270,11 +277,11 @@ async def create_organizer_team_endpoint(
 @router.delete(
     "/teams/{team_id}",
     status_code=status.HTTP_200_OK,
-    summary="Delete (soft-delete) a university team",
+    summary="Delete (soft-delete) a university team (ADMIN only)",
 )
 async def delete_organizer_team_endpoint(
     team_id: str,
-    _staff_id: str = Depends(require_staff_role),
+    _admin_id: str = Depends(require_admin_role),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return delete_team(team_id, repo)
@@ -439,13 +446,23 @@ async def update_fixture_match_endpoint(
     "/review",
     response_model=VerificationDeskResponse,
     status_code=status.HTTP_200_OK,
-    summary="Get global verification desk queue (optionally filtered by tournament_id)",
+    summary="Get verification desk queue (optionally filtered by tournament_id; logs KYC PII access)",
 )
 async def global_verification_desk(
     tournament_id: Optional[str] = Query(default=None),
-    _staff_id: str = Depends(require_staff_role),
+    staff_user: AuthenticatedUser = Depends(require_staff_user),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+    auth_repo: AuthRepositoryInterface = Depends(get_auth_repo),
 ):
+    auth_repo.record_audit_log(
+        event_type="KYC_PII_ACCESSED",
+        description="Staff accessed verification desk KYC review queue.",
+        actor_user_id=staff_user.id,
+        actor_email=staff_user.email,
+        entity_type="tournament" if tournament_id else "verification_desk",
+        entity_id=tournament_id,
+        metadata={"endpoint": "/api/organizer/review", "tournament_id": tournament_id},
+    )
     return get_verification_desk(tournament_id, repo)
 
 
@@ -453,13 +470,23 @@ async def global_verification_desk(
     "/tournaments/{tournament_id}/review",
     response_model=VerificationDeskResponse,
     status_code=status.HTTP_200_OK,
-    summary="Get tournament verification desk review queue",
+    summary="Get tournament-scoped verification desk review queue (logs KYC PII access)",
 )
 async def verification_desk(
     tournament_id: str,
-    _staff_id: str = Depends(require_staff_role),
+    staff_user: AuthenticatedUser = Depends(require_staff_user),
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+    auth_repo: AuthRepositoryInterface = Depends(get_auth_repo),
 ):
+    auth_repo.record_audit_log(
+        event_type="KYC_PII_ACCESSED",
+        description=f"Staff accessed tournament {tournament_id} KYC review queue.",
+        actor_user_id=staff_user.id,
+        actor_email=staff_user.email,
+        entity_type="tournament",
+        entity_id=tournament_id,
+        metadata={"endpoint": "/api/organizer/tournaments/{id}/review", "tournament_id": tournament_id},
+    )
     return get_verification_desk(tournament_id, repo)
 
 

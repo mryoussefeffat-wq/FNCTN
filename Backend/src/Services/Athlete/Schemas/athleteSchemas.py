@@ -5,6 +5,17 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 VerificationStatusEnum = Literal["verified", "under_review", "action_required", "not_uploaded"]
+MedicalClearanceStatusEnum = Literal["not_submitted", "pending_review", "approved", "rejected"]
+
+
+class MedicalClearanceSchema(BaseModel):
+    status: MedicalClearanceStatusEnum = "not_submitted"
+    declarationAccepted: bool = False
+    fileName: Optional[str] = None
+    fileType: Optional[str] = None
+    fileSizeBytes: Optional[int] = None
+    fileUrl: Optional[str] = None
+    submittedAt: Optional[str] = None
 
 
 class AthleteDocumentSchema(BaseModel):
@@ -45,6 +56,7 @@ class AthleteProfileResponse(BaseModel):
     photoUrl: Optional[str] = ""
     studentIdDoc: AthleteDocumentSchema
     nationalIdDoc: AthleteDocumentSchema
+    medicalClearance: MedicalClearanceSchema = Field(default_factory=MedicalClearanceSchema)
     overallVerificationStatus: VerificationStatusEnum
     scoutViews: int = 0
     stats: AthleteStatsSchema = Field(default_factory=AthleteStatsSchema)
@@ -79,14 +91,27 @@ class UpdateAthleteProfilePayload(BaseModel):
     photoUrl: Optional[str] = None
     studentIdCardUrl: Optional[str] = None
     nationalIdFrontUrl: Optional[str] = None
+    medicalClearance: Optional[MedicalClearanceSchema] = None
 
-    @field_validator("jerseyNumber", "heightCm", "weightKg", mode="before")
+    @field_validator("jerseyNumber", mode="before")
     @classmethod
-    def parse_optional_int(cls, v):
+    def parse_optional_jersey(cls, v):
         if v is None or v == "" or (isinstance(v, str) and not v.strip()):
             return None
         try:
-            return int(v)
+            iv = int(v)
+            return iv if iv >= 0 else None
+        except (ValueError, TypeError):
+            return None
+
+    @field_validator("heightCm", "weightKg", mode="before")
+    @classmethod
+    def parse_positive_int(cls, v):
+        if v is None or v == "" or (isinstance(v, str) and not v.strip()):
+            return None
+        try:
+            iv = int(v)
+            return iv if iv > 0 else None
         except (ValueError, TypeError):
             return None
 

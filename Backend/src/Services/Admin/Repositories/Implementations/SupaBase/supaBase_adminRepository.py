@@ -161,8 +161,8 @@ class SupaBaseAdminRepository(AdminRepositoryInterface):
     ) -> Dict[str, Any]:
         try:
             query = self.client.table("users").select(
-                "id, email, full_name, roles, verification_status, deleted_at, university_id"
-            )
+                "id, email, full_name, roles, is_active, verification_status, deleted_at, university_id"
+            ).is_("deleted_at", "null")
             if search:
                 query = query.ilike("full_name", f"%{search}%")
 
@@ -184,7 +184,11 @@ class SupaBaseAdminRepository(AdminRepositoryInterface):
                         elif "scout" in first_role:
                             assigned_role = "scout"
 
-                    user_status = "suspended" if row.get("deleted_at") else "active"
+                    user_status = (
+                        "suspended"
+                        if (row.get("deleted_at") or not bool(row.get("is_active", True)))
+                        else "active"
+                    )
 
                     # Filters
                     if role and assigned_role != role.lower():
@@ -237,71 +241,92 @@ class SupaBaseAdminRepository(AdminRepositoryInterface):
         }
 
     def update_user_role(self, user_id: str, role: str, actor_email: str) -> bool:
-        # Map to enum in DB if needed (ATHLETE, ORGANIZER, UNI_ADMIN, SCOUT, ADMIN)
         role_map = {
             "participant": "ATHLETE",
+            "athlete": "ATHLETE",
             "organizer": "ORGANIZER",
             "university": "UNI_ADMIN",
+            "uni_admin": "UNI_ADMIN",
             "scout": "SCOUT",
             "admin": "ADMIN",
         }
         db_role = role_map.get(role.lower(), "ATHLETE")
-        try:
-            self.client.table("users").update({"roles": [db_role]}).eq("id", user_id).execute()
-            # Try recording audit log
-            self._record_audit_log(
-                event_type="USER_ROLE_CHANGED",
-                description=f"User {user_id} role updated to {role}.",
-                actor_email=actor_email,
-            )
-            return True
-        except Exception:
-            # Fallback mock update
-            for u in self.mock_users:
-                if u["id"] == user_id:
-                    u["role"] = role.lower()
-                    return True
-            return True
+        cur_res = (
+            self.client.table("users")
+            .select("token_version")
+            .eq("id", user_id)
+            .is_("deleted_at", "null")
+            .limit(1)
+            .execute()
+        )
+        if not cur_res.data:
+            return False
+        next_ver = int(cur_res.data[0].get("token_version") or 1) + 1
+        self.client.table("users").update(
+            {"roles": [db_role], "token_version": next_ver}
+        ).eq("id", user_id).execute()
+        self._record_audit_log(
+            event_type="USER_ROLE_CHANGED",
+            description=f"User {user_id} role updated to {db_role}; token_version bumped to {next_ver}.",
+            actor_email=actor_email,
+            entity_type="user",
+            entity_id=user_id,
+        )
+        return True
 
     def update_user_status(
         self, user_id: str, status: str, reason: Optional[str], actor_email: str
     ) -> bool:
-        try:
-            deleted_val = (
-                datetime.now(timezone.utc).isoformat() if status == "suspended" else None
-            )
-            self.client.table("users").update({
-                "deleted_at": deleted_val,
-                "rejection_reason": reason if status == "suspended" else None,
-            }).eq("id", user_id).execute()
+        cur_res = (
+            self.client.table("users")
+            .select("token_version")
+            .eq("id", user_id)
+            .is_("deleted_at", "null")
+            .limit(1)
+            .execute()
+        )
+        if not cur_res.data:
+            return False
+        is_suspended = status.lower() == "suspended"
+        next_ver = int(cur_res.data[0].get("token_version") or 1) + 1
+        self.client.table("users").update({
+            "is_active": not is_suspended,
+            "token_version": next_ver,
+            "rejection_reason": reason if is_suspended else None,
+        }).eq("id", user_id).execute()
 
-            self._record_audit_log(
-                event_type="USER_STATUS_CHANGED",
-                description=f"User {user_id} status changed to {status}. Reason: {reason or 'N/A'}",
-                actor_email=actor_email,
-            )
-            return True
-        except Exception:
-            for u in self.mock_users:
-                if u["id"] == user_id:
-                    u["status"] = status
-                    return True
-            return True
+        if is_suspended:
+            self.client.table("user_sessions").update(
+                {"revoked_at": datetime.now(timezone.utc).isoformat()}
+            ).eq("user_id", user_id).is_("revoked_at", "null").execute()
 
-    def _record_audit_log(self, event_type: str, description: str, actor_email: str) -> None:
-        new_log = {
-            "id": f"log-{int(datetime.now(timezone.utc).timestamp())}",
-            "eventType": event_type,
+        self._record_audit_log(
+            event_type="USER_SUSPENDED" if is_suspended else "USER_REACTIVATED",
+            description=f"User {user_id} status changed to {status}. Reason: {reason or 'N/A'}",
+            actor_email=actor_email,
+            entity_type="user",
+            entity_id=user_id,
+        )
+        return True
+
+    def _record_audit_log(
+        self,
+        event_type: str,
+        description: str,
+        actor_email: str,
+        entity_type: Optional[str] = None,
+        entity_id: Optional[str] = None,
+    ) -> None:
+        record: Dict[str, Any] = {
+            "event_type": event_type,
             "description": description,
-            "actorEmail": actor_email,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "actor_email": actor_email,
         }
-        self.mock_logs.insert(0, new_log)
+        if entity_type:
+            record["entity_type"] = entity_type
+        if entity_id:
+            record["entity_id"] = entity_id
         try:
-            self.client.table("audit_logs").insert({
-                "event_type": event_type,
-                "description": description,
-                "actor_email": actor_email,
-            }).execute()
+            self.client.table("audit_logs").insert(record).execute()
         except Exception:
             pass

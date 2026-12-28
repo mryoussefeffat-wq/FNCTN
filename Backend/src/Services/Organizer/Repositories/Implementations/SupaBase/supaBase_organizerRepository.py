@@ -1578,35 +1578,79 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                 })
 
         # 2. Player Accreditation Reviews
-        u_res = (
-            self.client.table("users")
-            .select(
-                "id, full_name, first_name, last_name, university_id, student_academic_id, "
-                "national_id_number, student_id_card_url, national_id_front_url, national_id_back_url, "
-                "verification_status, verification_submitted_at, rejection_reason, roles"
+        # When `tournament_id` is specified, restrict strictly to athletes enrolled
+        # on teams registered in that tournament (never expose global KYC PII).
+        scoped_user_team: Dict[str, Dict[str, Any]] = {}
+        enrolled_user_ids: Optional[List[str]] = None
+        if tournament_id and is_valid_uuid(tournament_id):
+            enrolled_team_ids = [str(tt["team_id"]) for tt in (tt_res.data or []) if tt.get("team_id")]
+            enrolled_user_ids = []
+            if enrolled_team_ids:
+                tm_res = (
+                    self.client.table("team_members")
+                    .select("user_id, team_id, jersey_number, position")
+                    .in_("team_id", enrolled_team_ids)
+                    .eq("status", "ACTIVE")
+                    .execute()
+                )
+                for row in (tm_res.data or []):
+                    uid = str(row["user_id"])
+                    if uid not in scoped_user_team:
+                        scoped_user_team[uid] = row
+                        enrolled_user_ids.append(uid)
+
+        user_rows: List[Dict[str, Any]] = []
+        if enrolled_user_ids is not None:
+            if enrolled_user_ids:
+                u_res = (
+                    self.client.table("users")
+                    .select(
+                        "id, full_name, first_name, last_name, university_id, student_academic_id, "
+                        "national_id_number, student_id_card_url, national_id_front_url, national_id_back_url, "
+                        "verification_status, verification_submitted_at, rejection_reason, roles"
+                    )
+                    .in_("id", enrolled_user_ids)
+                    .is_("deleted_at", "null")
+                    .order("created_at", desc=True)
+                    .execute()
+                )
+                user_rows = u_res.data or []
+        else:
+            u_res = (
+                self.client.table("users")
+                .select(
+                    "id, full_name, first_name, last_name, university_id, student_academic_id, "
+                    "national_id_number, student_id_card_url, national_id_front_url, national_id_back_url, "
+                    "verification_status, verification_submitted_at, rejection_reason, roles"
+                )
+                .is_("deleted_at", "null")
+                .order("created_at", desc=True)
+                .limit(100)
+                .execute()
             )
-            .is_("deleted_at", "null")
-            .order("created_at", desc=True)
-            .limit(100)
-            .execute()
-        )
+            user_rows = u_res.data or []
+
         player_reviews: List[Dict[str, Any]] = []
-        for u in (u_res.data or []):
+        for u in user_rows:
             roles = [str(r).upper() for r in (u.get("roles") or [])]
             if roles and "ATHLETE" not in roles:
                 continue
+            uid = str(u["id"])
+            member_info = scoped_user_team.get(uid, {})
+            m_team_id = str(member_info.get("team_id") or "")
+            m_team = teams_info.get(m_team_id, {})
             v_st = (u.get("verification_status") or "PENDING").lower()
             norm_v = v_st if v_st in ("pending", "verified", "rejected") else "pending"
             player_reviews.append({
-                "id": str(u["id"]),
+                "id": uid,
                 "tournamentId": tournament_id or "",
                 "tournamentTitle": tournament_title,
-                "teamId": "",
-                "teamName": "University Athlete",
+                "teamId": m_team_id,
+                "teamName": m_team.get("name", "University Athlete"),
                 "university": uni_map.get(str(u.get("university_id") or ""), "University"),
                 "playerName": u.get("full_name") or f"{u.get('first_name', '')} {u.get('last_name', '')}".strip(),
-                "jerseyNumber": 0,
-                "position": "Athlete",
+                "jerseyNumber": int(member_info.get("jersey_number") or 0),
+                "position": str(member_info.get("position") or "Athlete"),
                 "avatarUrl": STANDARD_ATHLETE_AVATAR,
                 "studentIdCardUrl": u.get("student_id_card_url") or "",
                 "nationalIdCardFrontUrl": u.get("national_id_front_url") or "",

@@ -61,6 +61,34 @@ export function mapFeaturedTournamentToEvent(item: FeaturedTournamentItem): Tour
     item.sponsor?.badge ||
     (item.sponsor?.name ? item.sponsor.name.slice(0, 8).toUpperCase() : "FNCTN")
 
+  const primarySponsor = {
+    name: sponsorName,
+    tagline: item.sponsor?.tagline || `Presented by ${sponsorName}`,
+    badge: sponsorBadge,
+    tier: item.sponsor?.tier || undefined,
+  }
+
+  const mappedSponsors =
+    item.sponsors && item.sponsors.length > 0
+      ? item.sponsors.map((s) => ({
+          name: s.name,
+          tagline: s.tagline || `Presented by ${s.name}`,
+          badge: s.badge || s.name.slice(0, 8).toUpperCase(),
+          tier: s.tier || undefined,
+        }))
+      : [primarySponsor]
+
+  const participatingUniversities = Array.isArray(item.participatingUniversities)
+    ? item.participatingUniversities
+    : [
+        "Cairo University",
+        "American University in Cairo (AUC)",
+        "German University in Cairo (GUC)",
+        "British University in Egypt (BUE)",
+        "Ain Shams University",
+        "MSA University",
+      ]
+
   return {
     id: item.id,
     title: item.title,
@@ -68,11 +96,9 @@ export function mapFeaturedTournamentToEvent(item: FeaturedTournamentItem): Tour
     statusCategory: status,
     date: formatDateRange(item.startDate, item.endDate),
     venue: venueString,
-    sponsor: {
-      name: sponsorName,
-      tagline: `Presented by ${sponsorName}`,
-      badge: sponsorBadge,
-    },
+    sponsor: primarySponsor,
+    sponsors: mappedSponsors,
+    participatingUniversities,
     fanServices:
       item.fanServices && item.fanServices.length > 0
         ? item.fanServices

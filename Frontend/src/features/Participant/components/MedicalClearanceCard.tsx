@@ -1,19 +1,10 @@
 import { useState, useEffect, useRef } from "react"
-
-type MedicalStatus = "not_submitted" | "pending_review"
-
-interface StoredMedicalClearance {
-  status: MedicalStatus
-  declarationAccepted: boolean
-  fileName: string | null
-  fileType: string | null
-  fileSizeBytes: number | null
-  previewDataUrl: string | null
-  submittedAt: string | null
-}
+import type { MedicalClearance } from "../../../types/participant"
 
 interface MedicalClearanceCardProps {
   athleteKey: string
+  value: MedicalClearance
+  onChange: (next: MedicalClearance) => void
 }
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024 // 5 MB
@@ -24,86 +15,69 @@ const ALLOWED_MIME_TYPES = [
   "application/pdf",
 ]
 
-const EMPTY_CLEARANCE: StoredMedicalClearance = {
-  status: "not_submitted",
-  declarationAccepted: false,
-  fileName: null,
-  fileType: null,
-  fileSizeBytes: null,
-  previewDataUrl: null,
-  submittedAt: null,
-}
-
-function formatFileSize(bytes: number | null): string {
+function formatFileSize(bytes: number | null | undefined): string {
   if (!bytes || bytes <= 0) return ""
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
-function getStorageKey(athleteKey: string): string {
-  return `fnctn_medical_clearance_${athleteKey || "default"}`
+function getPreviewStorageKey(athleteKey: string): string {
+  return `fnctn_medical_clearance_preview_${athleteKey || "default"}`
 }
 
-function readStoredClearance(athleteKey: string): StoredMedicalClearance {
+function readCachedPreview(
+  athleteKey: string,
+  expectedFileName: string | null | undefined,
+): string | null {
+  if (!expectedFileName) return null
   try {
-    const raw = localStorage.getItem(getStorageKey(athleteKey))
-    if (!raw) return EMPTY_CLEARANCE
-    const parsed = JSON.parse(raw) as Partial<StoredMedicalClearance>
-    return {
-      status: parsed.status === "pending_review" ? "pending_review" : "not_submitted",
-      declarationAccepted: Boolean(parsed.declarationAccepted),
-      fileName: typeof parsed.fileName === "string" ? parsed.fileName : null,
-      fileType: typeof parsed.fileType === "string" ? parsed.fileType : null,
-      fileSizeBytes: typeof parsed.fileSizeBytes === "number" ? parsed.fileSizeBytes : null,
-      previewDataUrl:
-        typeof parsed.previewDataUrl === "string" ? parsed.previewDataUrl : null,
-      submittedAt: typeof parsed.submittedAt === "string" ? parsed.submittedAt : null,
+    const raw = localStorage.getItem(getPreviewStorageKey(athleteKey))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { fileName?: string; previewDataUrl?: string }
+    if (parsed.fileName === expectedFileName && typeof parsed.previewDataUrl === "string") {
+      return parsed.previewDataUrl
     }
+    return null
   } catch {
-    return EMPTY_CLEARANCE
+    return null
   }
 }
 
-function persistClearance(athleteKey: string, data: StoredMedicalClearance) {
-  const key = getStorageKey(athleteKey)
+function persistCachedPreview(
+  athleteKey: string,
+  fileName: string | null,
+  previewDataUrl: string | null,
+) {
+  const key = getPreviewStorageKey(athleteKey)
   try {
-    localStorage.setItem(key, JSON.stringify(data))
-  } catch {
-    // If large base64 preview exceeds localStorage quota, persist metadata without preview
-    try {
-      localStorage.setItem(
-        key,
-        JSON.stringify({ ...data, previewDataUrl: null }),
-      )
-    } catch {
-      // Ignore storage failures in private browsing mode
+    if (!fileName || !previewDataUrl) {
+      localStorage.removeItem(key)
+      return
     }
+    localStorage.setItem(key, JSON.stringify({ fileName, previewDataUrl }))
+  } catch {
+    // Ignore storage quota / private browsing errors
   }
 }
 
 export default function MedicalClearanceCard({
   athleteKey,
+  value,
+  onChange,
 }: MedicalClearanceCardProps) {
-  const [clearance, setClearance] = useState<StoredMedicalClearance>(() =>
-    readStoredClearance(athleteKey),
+  const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(() =>
+    readCachedPreview(athleteKey, value.fileName),
   )
   const [error, setError] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    setClearance(readStoredClearance(athleteKey))
-  }, [athleteKey])
-
-  function updateClearance(next: StoredMedicalClearance) {
-    setClearance(next)
-    persistClearance(athleteKey, next)
-  }
+    setPreviewDataUrl(readCachedPreview(athleteKey, value.fileName))
+  }, [athleteKey, value.fileName])
 
   function handleFileSelected(file: File | undefined) {
     setError(null)
-    setFeedback(null)
     if (!file) return
 
     if (!ALLOWED_MIME_TYPES.includes(file.type)) {
@@ -115,75 +89,50 @@ export default function MedicalClearanceCard({
       return
     }
 
+    const updatedBase: MedicalClearance = {
+      ...value,
+      fileName: file.name,
+      fileType: file.type,
+      fileSizeBytes: file.size,
+    }
+
     if (file.type.startsWith("image/")) {
       const reader = new FileReader()
       reader.onload = () => {
         const result = typeof reader.result === "string" ? reader.result : null
-        updateClearance({
-          ...clearance,
-          fileName: file.name,
-          fileType: file.type,
-          fileSizeBytes: file.size,
-          previewDataUrl: result,
-        })
+        setPreviewDataUrl(result)
+        persistCachedPreview(athleteKey, file.name, result)
+        onChange(updatedBase)
       }
       reader.readAsDataURL(file)
     } else {
-      updateClearance({
-        ...clearance,
-        fileName: file.name,
-        fileType: file.type,
-        fileSizeBytes: file.size,
-        previewDataUrl: null,
-      })
+      setPreviewDataUrl(null)
+      persistCachedPreview(athleteKey, null, null)
+      onChange(updatedBase)
     }
   }
 
   function handleRemoveFile() {
     setError(null)
-    setFeedback(null)
     if (fileInputRef.current) {
       fileInputRef.current.value = ""
     }
-    updateClearance({
-      ...clearance,
+    setPreviewDataUrl(null)
+    persistCachedPreview(athleteKey, null, null)
+    onChange({
+      ...value,
       fileName: null,
       fileType: null,
       fileSizeBytes: null,
-      previewDataUrl: null,
+      fileUrl: null,
     })
   }
 
-  function handleSubmitClearance() {
-    setError(null)
-    if (!clearance.declarationAccepted) {
-      setError("Please confirm the Medical Fitness Declaration before submitting.")
-      return
-    }
-    const submitted: StoredMedicalClearance = {
-      ...clearance,
-      status: "pending_review",
-      submittedAt: new Date().toISOString(),
-    }
-    updateClearance(submitted)
-    setFeedback("Medical clearance saved locally and marked as Pending Review.")
-    setTimeout(() => setFeedback(null), 4000)
-  }
-
-  function handleResetToDraft() {
-    setError(null)
-    setFeedback(null)
-    updateClearance({
-      ...clearance,
-      status: "not_submitted",
-      submittedAt: null,
-    })
-  }
-
-  const isPending = clearance.status === "pending_review"
+  const isPending = value.status === "pending_review"
+  const isApproved = value.status === "approved"
+  const displayPreviewUrl = value.fileUrl || previewDataUrl
   const isImagePreview =
-    Boolean(clearance.previewDataUrl) &&
-    Boolean(clearance.fileType?.startsWith("image/"))
+    Boolean(displayPreviewUrl) && Boolean(value.fileType?.startsWith("image/"))
 
   return (
     <section className="rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 shadow-xl">
@@ -206,21 +155,27 @@ export default function MedicalClearanceCard({
 
         <span
           className={`inline-flex shrink-0 items-center gap-1.5 self-start sm:self-center rounded-full border px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-wider ${
-            isPending
-              ? "border-amber-500/40 bg-amber-500/15 text-amber-400"
-              : "border-[#27272E] bg-[#141418] text-[#8E8E93]"
+            isApproved
+              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
+              : isPending
+                ? "border-amber-500/40 bg-amber-500/15 text-amber-400"
+                : "border-[#27272E] bg-[#141418] text-[#8E8E93]"
           }`}
         >
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              isPending ? "bg-amber-400 animate-pulse" : "bg-[#71717A]"
+              isApproved
+                ? "bg-emerald-400"
+                : isPending
+                  ? "bg-amber-400 animate-pulse"
+                  : "bg-[#71717A]"
             }`}
           />
-          {isPending ? "Pending Review" : "Not Submitted"}
+          {isApproved ? "Approved" : isPending ? "Pending Review" : "Not Submitted"}
         </span>
       </div>
 
-      {/* Validation / Feedback Alerts */}
+      {/* Validation Alert */}
       {error && (
         <div
           role="alert"
@@ -230,25 +185,16 @@ export default function MedicalClearanceCard({
         </div>
       )}
 
-      {feedback && (
-        <div
-          role="status"
-          className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-3 font-mono text-xs text-emerald-400"
-        >
-          ✓ {feedback}
-        </div>
-      )}
-
       <div className="mt-5 space-y-5">
         {/* 1. Medical Fitness Declaration Checkbox */}
         <label className="flex items-start gap-3 rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 cursor-pointer transition hover:border-[#A60E13]/50">
           <input
             type="checkbox"
-            checked={clearance.declarationAccepted}
+            checked={Boolean(value.declarationAccepted)}
             onChange={(e) => {
               setError(null)
-              updateClearance({
-                ...clearance,
+              onChange({
+                ...value,
                 declarationAccepted: e.target.checked,
               })
             }}
@@ -267,11 +213,11 @@ export default function MedicalClearanceCard({
           </div>
         </label>
 
-        {/* 2. Local Medical Clearance File Upload & Preview */}
+        {/* 2. Medical Clearance File Attachment & Preview */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="font-mono text-xs uppercase text-[#8E8E93]">
-              Medical Clearance Certificate (Local Preview)
+              Medical Clearance Certificate (Optional)
             </span>
             <span className="font-mono text-[10px] text-[#8E8E93]">
               JPEG, PNG, WebP or PDF · Max 5 MB
@@ -286,7 +232,7 @@ export default function MedicalClearanceCard({
             className="hidden"
           />
 
-          {!clearance.fileName ? (
+          {!value.fileName ? (
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -307,23 +253,23 @@ export default function MedicalClearanceCard({
           ) : (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[#1F1F24] bg-[#000000] p-4">
               <div className="flex items-center gap-3.5 min-w-0">
-                {isImagePreview && clearance.previewDataUrl ? (
+                {isImagePreview && displayPreviewUrl ? (
                   <img
-                    src={clearance.previewDataUrl}
+                    src={displayPreviewUrl}
                     alt="Medical clearance preview"
                     className="h-16 w-16 shrink-0 rounded-xl object-cover border border-[#27272E] bg-[#0B0B0D]"
                   />
                 ) : (
                   <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-[#A60E13]/40 bg-[#A60E13]/10 font-mono text-xs font-bold uppercase text-[#A60E13]">
-                    {clearance.fileType === "application/pdf" ? "PDF" : "DOC"}
+                    {value.fileType === "application/pdf" ? "PDF" : "DOC"}
                   </div>
                 )}
                 <div className="min-w-0">
                   <p className="truncate font-sans text-sm font-semibold text-white">
-                    {clearance.fileName}
+                    {value.fileName}
                   </p>
                   <p className="mt-0.5 font-mono text-[11px] text-[#8E8E93]">
-                    {formatFileSize(clearance.fileSizeBytes)} · Attached for local preview
+                    {formatFileSize(value.fileSizeBytes)} · Attached to profile
                   </p>
                 </div>
               </div>
@@ -348,46 +294,26 @@ export default function MedicalClearanceCard({
           )}
         </div>
 
-        {/* 3. Submission Action Row */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[#1F1F24] pt-4">
-          <div className="font-mono text-[11px] text-[#8E8E93]">
-            {isPending && clearance.submittedAt ? (
-              <span>
-                Submitted on{" "}
-                <strong className="text-white">
-                  {new Date(clearance.submittedAt).toLocaleDateString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
-                </strong>{" "}
-                · Awaiting committee medical review
-              </span>
-            ) : (
-              <span>
-                Complete the declaration above to submit your clearance status.
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            {isPending && (
-              <button
-                type="button"
-                onClick={handleResetToDraft}
-                className="min-h-[40px] rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-2 font-mono text-[11px] font-bold uppercase tracking-wider text-[#8E8E93] transition hover:text-white cursor-pointer"
-              >
-                Reset Status
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleSubmitClearance}
-              className="min-h-[40px] rounded-xl bg-[#A60E13] px-5 py-2 font-mono text-[11px] font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
-            >
-              {isPending ? "Update Clearance" : "Submit Medical Clearance"}
-            </button>
-          </div>
+        {/* Status Note (Saved together via Save Profile) */}
+        <div className="border-t border-[#1F1F24] pt-3 font-mono text-[11px] text-[#8E8E93]">
+          {isPending && value.submittedAt ? (
+            <span>
+              Submitted on{" "}
+              <strong className="text-white">
+                {new Date(value.submittedAt).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}
+              </strong>{" "}
+              · Changes will be sent when you click <strong className="text-white">Save Profile</strong>.
+            </span>
+          ) : (
+            <span>
+              Your medical clearance declaration and attached document will be sent when you click{" "}
+              <strong className="text-white">Save Profile</strong> below.
+            </span>
+          )}
         </div>
       </div>
     </section>
