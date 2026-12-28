@@ -4,7 +4,6 @@ import {
   fetchUniversityDirectory,
   submitUniversityOnboarding,
 } from "../../../services/universityService"
-import { USER_STORAGE_KEY } from "../../../services/apiClient"
 import type {
   AuthUser,
   UniversityDirectoryItem,
@@ -128,17 +127,21 @@ export default function UniversityAdminOnboarding({
 
       const response = await submitUniversityOnboarding(payload)
 
-      // Rehydrate local user session
+      // Rehydrate user state from backend response (no localStorage auth writes)
       const updatedUser: AuthUser = {
         id: user?.id || `usr-${Date.now()}`,
         email: user?.email || "dean@university.edu.eg",
+        firstName: user?.firstName || finalTitle,
+        lastName: user?.lastName || "",
         fullName: user?.fullName || finalTitle,
+        roles: user?.roles?.length ? user.roles : ["UNI_ADMIN"],
         role: "university",
         universityId: response.universityId,
+        isActive: true,
         isOnboardingComplete: true,
+        emailVerified: user?.emailVerified ?? true,
       }
 
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updatedUser))
       onComplete(updatedUser)
     } catch (err: unknown) {
       const error = err as Error

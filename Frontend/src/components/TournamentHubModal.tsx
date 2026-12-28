@@ -1,10 +1,84 @@
-import type { TournamentEvent } from "../types/tournament"
+import type { TournamentEvent, TournamentSponsor } from "../types/tournament"
 
 interface TournamentHubModalProps {
   isOpen: boolean
   event: TournamentEvent | null
   onClose: () => void
   onSignUpAthlete: () => void
+}
+
+const UNIVERSITY_CODE_TO_NAME: Record<string, string> = {
+  CU: "Cairo University",
+  AUC: "American University in Cairo (AUC)",
+  GUC: "German University in Cairo (GUC)",
+  BUE: "British University in Egypt (BUE)",
+  ASU: "Ain Shams University",
+  MSA: "MSA University",
+  HU: "Helwan University",
+  AU: "Alexandria University",
+  MIU: "Misr International University (MIU)",
+  MUST: "Misr University for Science & Technology",
+  FUE: "Future University in Egypt (FUE)",
+  AAST: "Arab Academy (AASTMT)",
+}
+
+function getUniversityBadge(name: string, explicitCode?: string): string {
+  if (explicitCode && explicitCode.trim()) return explicitCode.trim().toUpperCase()
+  const parenMatch = name.match(/\(([A-Z0-9]{2,5})\)/)
+  if (parenMatch) return parenMatch[1]
+  const words = name
+    .replace(/[^a-zA-Z0-9\s]/g, "")
+    .split(/\s+/)
+    .filter((w) => w.length > 0 && !["of", "in", "for", "and", "the"].includes(w.toLowerCase()))
+  if (words.length >= 2) {
+    return words
+      .slice(0, 3)
+      .map((w) => w[0].toUpperCase())
+      .join("")
+  }
+  return name.slice(0, 3).toUpperCase()
+}
+
+function resolveParticipatingUniversities(
+  event: TournamentEvent,
+): { code: string; name: string }[] {
+  const seen = new Set<string>()
+  const result: { code: string; name: string }[] = []
+
+  if (Array.isArray(event.participatingUniversities)) {
+    for (const rawName of event.participatingUniversities) {
+      const cleanName = rawName.trim()
+      if (!cleanName) continue
+      const key = cleanName.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      result.push({
+        code: getUniversityBadge(cleanName),
+        name: cleanName,
+      })
+    }
+    return result
+  }
+
+  for (const team of event.teams || []) {
+    const code = (team.uni || "").trim().toUpperCase()
+    const fullName = UNIVERSITY_CODE_TO_NAME[code] || code || team.name
+    const key = fullName.toLowerCase()
+    if (!fullName || seen.has(key)) continue
+    seen.add(key)
+    result.push({
+      code: getUniversityBadge(fullName, code || undefined),
+      name: fullName,
+    })
+  }
+  return result
+}
+
+function resolveSponsors(event: TournamentEvent): TournamentSponsor[] {
+  if (event.sponsors && event.sponsors.length > 0) {
+    return event.sponsors
+  }
+  return event.sponsor?.name ? [event.sponsor] : []
 }
 
 export default function TournamentHubModal({
@@ -14,6 +88,9 @@ export default function TournamentHubModal({
   onSignUpAthlete,
 }: TournamentHubModalProps) {
   if (!isOpen || !event) return null
+
+  const sponsors = resolveSponsors(event)
+  const universities = resolveParticipatingUniversities(event)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-4 backdrop-blur-md">
@@ -28,12 +105,9 @@ export default function TournamentHubModal({
           ✕
         </button>
 
-        {/* Sponsor Header */}
+        {/* Tournament Header */}
         <div className="border-b border-[#1F1F24] pb-3.5 pr-10 sm:pb-4 sm:pr-0">
-          <span className="inline-block rounded-md border border-[#A60E13]/40 bg-[#A60E13]/15 px-2.5 py-1 font-mono text-[9px] sm:text-[10px] font-bold uppercase text-white">
-            {event.sponsor.tagline}
-          </span>
-          <h2 className="font-sans font-semibold mt-2 text-2xl sm:text-3xl text-white">
+          <h2 className="font-sans font-semibold text-2xl sm:text-3xl text-white">
             {event.title}
           </h2>
           <div className="mt-2 flex flex-wrap items-center gap-2 sm:gap-3 font-mono text-[11px] sm:text-xs text-[#8E8E93]">
@@ -45,10 +119,10 @@ export default function TournamentHubModal({
           </div>
         </div>
 
-        {/* Fan Services Section */}
+        {/* Spectator & Fan Services Section */}
         <div className="my-4 sm:my-5 rounded-2xl border border-[#1F1F24] bg-[#000000] p-3.5 sm:p-4">
           <p className="mb-2 font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-[#A60E13] font-bold">
-            Spectator Fan Services Active:
+            Spectator &amp; Fan Services:
           </p>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {event.fanServices.map((fs, idx) => (
@@ -65,24 +139,59 @@ export default function TournamentHubModal({
           </div>
         </div>
 
-        {/* Participating Teams List */}
+        {/* Official Sponsors Section (under Spectator & Fan Services) */}
+        {sponsors.length > 0 && (
+          <div className="mb-4 sm:mb-5 rounded-2xl border border-[#1F1F24] bg-[#000000] p-3.5 sm:p-4">
+            <p className="mb-2.5 font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-[#A60E13] font-bold">
+              Sponsors:
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {sponsors.map((sp, idx) => (
+                <div
+                  key={`${sp.name}-${idx}`}
+                  className="flex items-center gap-2.5 rounded-xl border border-[#1F1F24] bg-[#0A0A0A] p-2.5 sm:p-3 text-xs"
+                >
+                  <span className="flex shrink-0 items-center justify-center rounded-lg border border-[#A60E13]/40 bg-[#A60E13]/15 px-2 py-1 font-mono text-[10px] font-bold uppercase text-white">
+                    {sp.badge}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-white">{sp.name}</p>
+                    {sp.tier && (
+                      <p className="truncate font-mono text-[10px] text-[#8E8E93]">
+                        {sp.tier}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Participating Universities List */}
         <div className="mb-4 sm:mb-5">
           <h4 className="mb-2 font-mono text-[11px] sm:text-xs font-bold uppercase tracking-wider text-white">
-            Participating University Teams:
+            Participating Universities:
           </h4>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {event.teams.map((t, idx) => (
-              <div
-                key={idx}
-                className="flex items-center gap-2.5 rounded-xl border border-[#1F1F24] bg-[#000000] p-2.5 sm:p-3 text-xs"
-              >
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0A0A0A] border border-[#A60E13]/30 font-mono text-[10px] font-bold text-[#A60E13]">
-                  {t.uni}
-                </span>
-                <span className="truncate font-semibold text-white">{t.name}</span>
-              </div>
-            ))}
-          </div>
+          {universities.length > 0 ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {universities.map((u, idx) => (
+                <div
+                  key={`${u.name}-${idx}`}
+                  className="flex items-center gap-2.5 rounded-xl border border-[#1F1F24] bg-[#000000] p-2.5 sm:p-3 text-xs"
+                >
+                  <span className="flex h-7 min-w-7 px-1.5 shrink-0 items-center justify-center rounded-lg bg-[#0A0A0A] border border-[#A60E13]/30 font-mono text-[10px] font-bold text-[#A60E13]">
+                    {u.code}
+                  </span>
+                  <span className="truncate font-semibold text-white">{u.name}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-[#1F1F24] bg-[#000000] p-3 text-xs text-[#8E8E93]">
+              Participating universities will be announced soon.
+            </p>
+          )}
         </div>
 
         {/* Rules Summary */}

@@ -70,11 +70,18 @@ def apply_tournament(
     tournament_id: str,
     payload: TournamentApplicationPayload,
     repo: TeamRepositoryInterface,
+    is_admin: bool = False,
 ) -> TournamentApplicationResponse:
     if not payload.captainCertified:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Captain must accept official tournament legal certification before submitting entry.",
         )
+    if not is_admin:
+        if not hasattr(repo, "is_team_captain") or not repo.is_team_captain(user_id, payload.teamId):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the active team captain can submit a tournament application for this team.",
+            )
     data = repo.apply_to_tournament(tournament_id, payload.teamId, payload.captainCertified)
     return TournamentApplicationResponse(**data)

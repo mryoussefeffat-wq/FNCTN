@@ -1,7 +1,9 @@
 """Concrete Supabase implementation of AthleteRepositoryInterface."""
 
+from datetime import datetime, timezone
 import uuid
 from typing import Any, Dict, Optional
+from fastapi import HTTPException, status
 from supabase import Client, create_client
 from Athlete.Repositories.Interfaces.athleteRepositoryInterface import AthleteRepositoryInterface
 
@@ -106,7 +108,7 @@ def _map_verification_status(db_status: Optional[str]) -> str:
     if not db_status:
         return "not_uploaded"
     s = str(db_status).upper()
-    if s == "APPROVED":
+    if s in ("APPROVED", "VERIFIED"):
         return "verified"
     elif s == "PENDING":
         return "under_review"
@@ -127,7 +129,7 @@ def compute_athlete_verification_status(
     s = str(db_status or "").upper()
 
     if has_sid and has_nid:
-        if s == "APPROVED":
+        if s in ("APPROVED", "VERIFIED"):
             return "verified"
         elif s in ["ACTION_REQUIRED", "REJECTED"]:
             return "action_required"
@@ -137,6 +139,22 @@ def compute_athlete_verification_status(
         return "under_review"
     else:
         return "not_uploaded"
+
+
+def _normalize_medical_clearance(raw: Any) -> Dict[str, Any]:
+    data = raw if isinstance(raw, dict) else {}
+    raw_status = str(data.get("status") or "not_submitted").lower()
+    if raw_status not in ("not_submitted", "pending_review", "approved", "rejected"):
+        raw_status = "not_submitted"
+    return {
+        "status": raw_status,
+        "declarationAccepted": bool(data.get("declarationAccepted", False)),
+        "fileName": data.get("fileName") if isinstance(data.get("fileName"), str) else None,
+        "fileType": data.get("fileType") if isinstance(data.get("fileType"), str) else None,
+        "fileSizeBytes": int(data["fileSizeBytes"]) if isinstance(data.get("fileSizeBytes"), (int, float)) else None,
+        "fileUrl": data.get("fileUrl") if isinstance(data.get("fileUrl"), str) else None,
+        "submittedAt": data.get("submittedAt") if isinstance(data.get("submittedAt"), str) else None,
+    }
 
 
 
@@ -222,7 +240,7 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
             # Query User
             user_res = (
                 self.client.table("users")
-                .select("id, full_name, verification_status, student_id_card_url, national_id_front_url, universities(name)")
+                .select("id, first_name, last_name, full_name, verification_status, student_id_card_url, national_id_front_url, universities(name)")
                 .eq("id", user_id)
                 .limit(1)
                 .execute()
@@ -245,18 +263,13 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
             if u.get("universities") and isinstance(u["universities"], dict):
                 uni_name = u["universities"].get("name", uni_name)
 
-            full_name = u.get("full_name") or ""
+            full_name = u.get("full_name") or f"{u.get('first_name', '')} {u.get('last_name', '')}".strip()
             try:
-                p_res = self.client.table("athlete_profiles").select("cumulative_stats, first_name, last_name").eq("user_id", user_id).limit(1).execute()
+                p_res = self.client.table("athlete_profiles").select("cumulative_stats").eq("user_id", user_id).limit(1).execute()
                 if p_res.data:
                     c_stats = p_res.data[0].get("cumulative_stats") or {}
                     if isinstance(c_stats, dict) and c_stats.get("university") and uni_name == "Egyptian University":
                         uni_name = c_stats["university"]
-                    if not full_name:
-                        fn = p_res.data[0].get("first_name", "")
-                        ln = p_res.data[0].get("last_name", "")
-                        if fn:
-                            full_name = f"{fn} {ln}".strip()
             except Exception:
                 pass
 
@@ -542,7 +555,11 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
 
             user_res = (
                 self.client.table("users")
-                .select("id, email, full_name, phone, verification_status, student_id_card_url, national_id_front_url, national_id_back_url, universities(name)")
+                .select(
+                    "id, email, first_name, last_name, full_name, phone, faculty, "
+                    "student_academic_id, national_id_number, verification_status, "
+                    "student_id_card_url, national_id_front_url, national_id_back_url, universities(name)"
+                )
                 .eq("id", user_id)
                 .limit(1)
                 .execute()
@@ -575,8 +592,8 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
                 uni_name = c_stats["university"]
 
             name_parts = (u.get("full_name") or "Student Athlete").split(" ", 1)
-            first_name = p.get("first_name") or name_parts[0]
-            last_name = p.get("last_name") or (name_parts[1] if len(name_parts) > 1 else "")
+            first_name = u.get("first_name") or name_parts[0]
+            last_name = u.get("last_name") or (name_parts[1] if len(name_parts) > 1 else "")
 
             # Document verification status mapping
             raw_student_id = u.get("student_id_card_url")
@@ -612,17 +629,22 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
                 dom_foot = "None"
 
             sports_val = p.get("sports")
-            if isinstance(sports_val, list):
+            if isinstance(sports_val, list) and sports_val:
                 sports_list = sports_val
             elif isinstance(sports_val, str) and sports_val:
                 sports_list = [sports_val]
             else:
                 sports_list = ["Football"]
 
-            faculty_val = c_stats.get("faculty") or p.get("faculty") or ""
-            acad_year_val = c_stats.get("academicYear") or c_stats.get("academic_year") or p.get("academic_year") or "None"
-            stu_id_num = c_stats.get("studentIdNumber") or c_stats.get("student_id_number") or p.get("student_id_number") or ""
-            nat_id_num = c_stats.get("nationalIdNumber") or c_stats.get("national_id_number") or p.get("national_id_number") or ""
+            faculty_val = u.get("faculty") or c_stats.get("faculty") or ""
+            acad_year_val = c_stats.get("academicYear") or c_stats.get("academic_year") or "None"
+            stu_id_num = u.get("student_academic_id") or c_stats.get("studentIdNumber") or c_stats.get("student_id_number") or ""
+            nat_id_num = u.get("national_id_number") or ""
+            jersey_val = p.get("default_jersey_number")
+            if jersey_val is None:
+                jersey_val = p.get("jersey_number")
+
+            medical_clearance = _normalize_medical_clearance(p.get("medical_clearance"))
 
             return {
                 "id": str(u["id"]),
@@ -637,7 +659,7 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
                 "nationalIdNumber": nat_id_num,
                 "sports": sports_list,
                 "primaryPosition": p.get("primary_position") or "",
-                "jerseyNumber": p.get("jersey_number") if p.get("jersey_number") is not None else None,
+                "jerseyNumber": jersey_val,
                 "dominantFoot": dom_foot,
                 "heightCm": p.get("height_cm") if p.get("height_cm") is not None else None,
                 "weightKg": p.get("weight_kg") if p.get("weight_kg") is not None else None,
@@ -655,6 +677,7 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
                     "fileUrl": national_id_display_url,
                     "fileName": raw_national_id.split("/")[-1] if raw_national_id else None,
                 },
+                "medicalClearance": medical_clearance,
                 "overallVerificationStatus": overall_status,
                 "scoutViews": 0,
                 "stats": {
@@ -684,7 +707,10 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
             # 1. Fetch current user row
             user_res = (
                 self.client.table("users")
-                .select("id, full_name, phone, university_id, verification_status, student_id_card_url, national_id_front_url")
+                .select(
+                    "id, full_name, phone, university_id, faculty, student_academic_id, "
+                    "national_id_number, verification_status, student_id_card_url, national_id_front_url"
+                )
                 .eq("id", user_id)
                 .limit(1)
                 .execute()
@@ -692,8 +718,14 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
             u_row = user_res.data[0] if user_res.data else {}
 
             user_updates: Dict[str, Any] = {}
-            if updates.get("phone") is not None:
-                user_updates["phone"] = updates["phone"]
+            if "phone" in updates and updates["phone"] is not None:
+                user_updates["phone"] = updates["phone"].strip()
+            if "faculty" in updates and updates["faculty"] is not None:
+                user_updates["faculty"] = updates["faculty"].strip() or None
+            if "studentIdNumber" in updates and updates["studentIdNumber"] is not None:
+                user_updates["student_academic_id"] = updates["studentIdNumber"].strip() or None
+            if "nationalIdNumber" in updates and updates["nationalIdNumber"] is not None:
+                user_updates["national_id_number"] = updates["nationalIdNumber"].strip() or None
 
             if updates.get("university"):
                 uni_name = updates["university"].strip()
@@ -733,16 +765,19 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
 
             # 2. Update athlete_profiles table
             db_updates: Dict[str, Any] = {"user_id": user_id}
-            mapping = {
-                "primaryPosition": "primary_position",
-                "jerseyNumber": "jersey_number",
-                "heightCm": "height_cm",
-                "weightKg": "weight_kg",
-                "bio": "bio",
-            }
-            for k, v in updates.items():
-                if v is not None and k in mapping:
-                    db_updates[mapping[k]] = v
+            if "primaryPosition" in updates and updates["primaryPosition"] is not None:
+                db_updates["primary_position"] = updates["primaryPosition"]
+            if "bio" in updates and updates["bio"] is not None:
+                db_updates["bio"] = updates["bio"]
+            if "jerseyNumber" in updates:
+                jv = updates["jerseyNumber"]
+                db_updates["default_jersey_number"] = int(jv) if jv is not None and int(jv) >= 0 else None
+            if "heightCm" in updates:
+                hv = updates["heightCm"]
+                db_updates["height_cm"] = int(hv) if hv is not None and int(hv) > 0 else None
+            if "weightKg" in updates:
+                wv = updates["weightKg"]
+                db_updates["weight_kg"] = int(wv) if wv is not None and int(wv) > 0 else None
 
             if "dominantFoot" in updates:
                 df = updates["dominantFoot"]
@@ -757,7 +792,7 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
             if "photoUrl" in updates and updates["photoUrl"]:
                 db_updates["avatar_url"] = updates["photoUrl"]
 
-            # Fetch existing cumulative_stats and merge academic details
+            # Fetch existing athlete_profiles row to merge cumulative_stats & medical_clearance
             prof_row = self.client.table("athlete_profiles").select("*").eq("user_id", user_id).limit(1).execute()
             cur_stats: Dict[str, Any] = {}
             existing_prof = None
@@ -766,27 +801,46 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
                 if existing_prof.get("cumulative_stats") and isinstance(existing_prof["cumulative_stats"], dict):
                     cur_stats = dict(existing_prof["cumulative_stats"])
 
-            academic_keys = ["faculty", "academicYear", "studentIdNumber", "nationalIdNumber", "university"]
+            # Never store sensitive PII (nationalIdNumber) inside public cumulative_stats JSONB
+            cur_stats.pop("nationalIdNumber", None)
+            cur_stats.pop("national_id_number", None)
+            academic_keys = ["faculty", "academicYear", "studentIdNumber", "university"]
             for ak in academic_keys:
                 if ak in updates and updates[ak] is not None:
                     cur_stats[ak] = updates[ak]
 
             db_updates["cumulative_stats"] = cur_stats
 
-            # If profile does not exist yet or missing names, derive from user full_name
-            full_name = u_row.get("full_name") or ""
-            name_parts = full_name.split(" ", 1) if full_name else ["Student", "Athlete"]
+            if "medicalClearance" in updates and isinstance(updates["medicalClearance"], dict):
+                existing_mc = _normalize_medical_clearance(
+                    existing_prof.get("medical_clearance") if existing_prof else {}
+                )
+                incoming_mc = updates["medicalClearance"]
+                declaration_accepted = bool(incoming_mc.get("declarationAccepted", False))
 
-            if not existing_prof:
-                db_updates["first_name"] = name_parts[0]
-                db_updates["last_name"] = name_parts[1] if len(name_parts) > 1 else ""
-                if "sports" not in db_updates:
-                    db_updates["sports"] = updates.get("sports") or ["Football"]
-            else:
-                if not existing_prof.get("first_name"):
-                    db_updates["first_name"] = name_parts[0]
-                if not existing_prof.get("last_name") and len(name_parts) > 1:
-                    db_updates["last_name"] = name_parts[1]
+                if declaration_accepted:
+                    next_status = "approved" if existing_mc["status"] == "approved" else "pending_review"
+                    next_submitted_at = (
+                        incoming_mc.get("submittedAt")
+                        or existing_mc.get("submittedAt")
+                        or datetime.now(timezone.utc).isoformat()
+                    )
+                else:
+                    next_status = "not_submitted"
+                    next_submitted_at = None
+
+                db_updates["medical_clearance"] = {
+                    "status": next_status,
+                    "declarationAccepted": declaration_accepted,
+                    "fileName": incoming_mc.get("fileName"),
+                    "fileType": incoming_mc.get("fileType"),
+                    "fileSizeBytes": incoming_mc.get("fileSizeBytes"),
+                    "fileUrl": incoming_mc.get("fileUrl"),
+                    "submittedAt": next_submitted_at,
+                }
+
+            if not existing_prof and "sports" not in db_updates:
+                db_updates["sports"] = updates.get("sports") or ["Football"]
 
             # Upsert into athlete_profiles
             self.client.table("athlete_profiles").upsert(db_updates).execute()
@@ -794,13 +848,20 @@ class SupaBaseAthleteRepository(AthleteRepositoryInterface):
             prof = self.get_profile_data(user_id)
             if prof:
                 return prof
-            return {"id": user_id, "firstName": "Athlete", "lastName": "", "email": "", "phone": "", "university": "", "faculty": "", "academicYear": "None", "studentIdNumber": "", "nationalIdNumber": "", "sports": ["Football"], "primaryPosition": "", "jerseyNumber": None, "dominantFoot": "None", "heightCm": None, "weightKg": None, "bio": "", "photoUrl": "", "studentIdDoc": {"type": "student_id", "status": "not_uploaded"}, "nationalIdDoc": {"type": "national_id", "status": "not_uploaded"}, "overallVerificationStatus": "not_uploaded", "scoutViews": 0, "stats": {"goals": 0, "assists": 0, "matchesPlayed": 0, "mvpAwards": 0, "topSpeedKmH": 0.0}}
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to load updated athlete profile.",
+            )
+        except HTTPException:
+            raise
         except Exception as e:
-            print(f"[WARN] Error in update_profile_data: {e}")
+            print(f"[ERROR] Error in update_profile_data: {e}")
             import traceback
             traceback.print_exc()
-            prof = self.get_profile_data(user_id)
-            return prof or {"id": user_id, "firstName": "Athlete", "lastName": "", "email": "", "phone": "", "university": "", "faculty": "", "academicYear": "None", "studentIdNumber": "", "nationalIdNumber": "", "sports": ["Football"], "primaryPosition": "", "jerseyNumber": None, "dominantFoot": "None", "heightCm": None, "weightKg": None, "bio": "", "photoUrl": "", "studentIdDoc": {"type": "student_id", "status": "not_uploaded"}, "nationalIdDoc": {"type": "national_id", "status": "not_uploaded"}, "overallVerificationStatus": "not_uploaded", "scoutViews": 0, "stats": {"goals": 0, "assists": 0, "matchesPlayed": 0, "mvpAwards": 0, "topSpeedKmH": 0.0}}
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to save athlete profile.",
+            )
 
     def record_document_upload(
         self, user_id: str, document_type: str, file_url: str

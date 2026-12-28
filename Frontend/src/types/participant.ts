@@ -4,6 +4,22 @@ export type VerificationStatus =
   | "action_required"
   | "not_uploaded"
 
+export type MedicalClearanceStatus =
+  | "not_submitted"
+  | "pending_review"
+  | "approved"
+  | "rejected"
+
+export interface MedicalClearance {
+  status: MedicalClearanceStatus
+  declarationAccepted: boolean
+  fileName?: string | null
+  fileType?: string | null
+  fileSizeBytes?: number | null
+  fileUrl?: string | null
+  submittedAt?: string | null
+}
+
 export interface AthleteDocument {
   type: "student_id" | "national_id"
   status: VerificationStatus
@@ -34,14 +50,15 @@ export interface AthleteProfile {
   nationalIdNumber: string
   sports: string[]
   primaryPosition: string
-  jerseyNumber: number
+  jerseyNumber: number | null
   dominantFoot: "Right" | "Left" | "Both" | "None"
-  heightCm: number
-  weightKg: number
+  heightCm: number | null
+  weightKg: number | null
   bio: string
   photoUrl: string
   studentIdDoc: AthleteDocument
   nationalIdDoc: AthleteDocument
+  medicalClearance?: MedicalClearance
   overallVerificationStatus: VerificationStatus
   scoutViews: number
   stats: AthleteStats

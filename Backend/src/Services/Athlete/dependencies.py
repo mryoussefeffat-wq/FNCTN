@@ -1,9 +1,10 @@
-"""Dependency provider for Athlete Service."""
+"""Dependency provider for Athlete Service (delegates strictly to canonical auth guards)."""
 
 from typing import Optional
-from fastapi import Header, HTTPException, Request, status
-from jose import JWTError, jwt
-from config import SUPABASE_URL, SUPABASE_KEY, SUPABASE_ADMIN_KEY, JWT_SECRET
+from fastapi import Depends
+
+from Authentication.dependencies import AuthenticatedUser, require_athlete_portal
+from config import SUPABASE_ADMIN_KEY, SUPABASE_KEY, SUPABASE_URL
 from Athlete.Repositories.Interfaces.athleteRepositoryInterface import AthleteRepositoryInterface
 from Athlete.Repositories.Implementations.SupaBase.supaBase_athleteRepository import (
     SupaBaseAthleteRepository,
@@ -22,39 +23,7 @@ def get_athlete_repo() -> AthleteRepositoryInterface:
 
 
 async def get_current_athlete_id(
-    request: Request,
-    x_user_id: Optional[str] = Header(default=None),
+    current_user: AuthenticatedUser = Depends(require_athlete_portal),
 ) -> str:
-    """Extract authenticated user ID from Authorization Bearer token or X-User-Id fallback header."""
-    auth_header = request.headers.get("Authorization") or request.headers.get("authorization")
-    if auth_header:
-        parts = auth_header.strip().split(" ", 1)
-        if len(parts) == 2 and parts[0].lower() == "bearer":
-            token = parts[1].strip().strip('"').strip("'")
-            try:
-                payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-                sub = payload.get("sub")
-                if sub:
-                    return str(sub)
-            except JWTError as e:
-                print(f"[AUTH DEBUG in get_current_athlete_id] JWT decode error: {e}")
-            except Exception as ex:
-                print(f"[AUTH DEBUG in get_current_athlete_id] Unexpected decode error: {ex}")
-        else:
-            print(f"[AUTH DEBUG in get_current_athlete_id] Authorization header format invalid: {auth_header}")
-    else:
-        print(f"[AUTH DEBUG in get_current_athlete_id] Missing Authorization header in request")
-
-    resolved_x_user_id = (
-        x_user_id
-        or request.headers.get("X-User-Id")
-        or request.headers.get("x-user-id")
-    )
-    if resolved_x_user_id:
-        return resolved_x_user_id
-
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Authentication token required or expired",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    """Return authenticated athlete's user ID verified via portal-scoped HttpOnly cookie guard."""
+    return current_user.id

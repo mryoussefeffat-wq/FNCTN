@@ -1,5 +1,6 @@
 import { useState, useEffect, type FormEvent } from "react"
-import { registerAthlete, checkEmailAvailability } from "../services/auth"
+import { checkEmailAvailability } from "../services/authService"
+import { useAuth } from "../context/AuthContext"
 import { validateAthleteSignUp } from "../utils/validation"
 import LegalDocumentModal, { type LegalDocumentTab } from "./LegalDocumentModal"
 
@@ -9,7 +10,6 @@ interface AthleteSignUpProps {
     email: string
     fullName?: string
     userId?: string
-    tempToken?: string
   }) => void
 }
 
@@ -17,6 +17,7 @@ export default function AthleteSignUp({
   onNavigateToLogin,
   onSuccess,
 }: AthleteSignUpProps) {
+  const { register } = useAuth()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
@@ -111,7 +112,7 @@ export default function AthleteSignUp({
     setLoading(true)
 
     try {
-      const result = await registerAthlete({
+      const result = await register({
         email,
         password,
       })
@@ -120,7 +121,7 @@ export default function AthleteSignUp({
         localStorage.setItem(
           "fnctn_signup_consents",
           JSON.stringify({
-            email: result.email,
+            email: result.user.email,
             termsVersion: "1.0",
             privacyVersion: "1.0",
             waiverVersion: "1.0",
@@ -137,12 +138,11 @@ export default function AthleteSignUp({
 
       setTimeout(() => {
         onSuccess({
-          email: result.email,
-          fullName: result.full_name,
-          userId: result.id,
-          tempToken: result.tempToken,
+          email: result.user.email,
+          fullName: result.user.fullName,
+          userId: result.user.id,
         })
-      }, 800)
+      }, 600)
     } catch (err: unknown) {
       const errorMsg =
         err instanceof Error

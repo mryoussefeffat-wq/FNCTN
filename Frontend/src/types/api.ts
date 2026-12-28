@@ -21,6 +21,7 @@ import type {
 import type {
   AthleteDocument,
   AthleteProfile,
+  MedicalClearance,
   ParticipantAlert,
   ParticipantTeam,
   UpcomingMatch,
@@ -40,6 +41,8 @@ export interface ApiErrorDetail {
 export interface ApiProblemDetails {
   detail: string
   code?: string
+  activePortal?: PortalType
+  requiredPortal?: PortalType
   errors?: ApiErrorDetail[]
   status?: number
 }
@@ -62,8 +65,18 @@ export interface FeaturedTournamentItem {
   sponsor: {
     name: string
     badge: string
-    logoUrl?: string
+    tier?: string | null
+    tagline?: string | null
+    logoUrl?: string | null
   }
+  sponsors?: {
+    name: string
+    badge: string
+    tier?: string | null
+    tagline?: string | null
+    logoUrl?: string | null
+  }[]
+  participatingUniversities?: string[]
   fanServices: {
     icon: string
     label: string
@@ -75,39 +88,55 @@ export interface LandingShowcaseResponse {
 }
 
 // ============================================================================
-// Domain 2: Authentication & Onboarding
+// Domain 2: Authentication, Invitations & Onboarding
 // ============================================================================
 
+export type CanonicalRole = "ATHLETE" | "ORGANIZER" | "UNI_ADMIN" | "SCOUT" | "ADMIN"
+export type InvitableRole = "ORGANIZER" | "UNI_ADMIN" | "SCOUT" | "ADMIN"
 export type UserRole = "participant" | "organizer" | "university" | "scout" | "admin"
+export type PortalType = "athlete" | "staff" | "university" | "scout"
 
 export interface AuthUser {
   id: string
   email: string
+  firstName: string
+  lastName: string
   fullName: string
+  roles: CanonicalRole[]
   role: UserRole
+  activePortal?: PortalType
   universityId?: string | null
+  isActive: boolean
   isOnboardingComplete: boolean
+  emailVerified: boolean
+  verificationStatus?: string | null
   avatarUrl?: string
+}
+
+export interface AuthSessionResponse {
+  user: AuthUser
+  csrfToken: string
+  portal?: PortalType | null
 }
 
 export interface RegisterRequest {
   email: string
   password: string
+  firstName?: string
+  lastName?: string
   fullName?: string
-  role?: UserRole
 }
 
 export interface RegisterResponse {
-  userId: string
-  email: string
-  tempToken: string
+  user: AuthUser
+  csrfToken: string
   nextStep: "onboarding"
 }
 
 export interface CheckEmailResponse {
   email: string
-  exists: boolean
   available: boolean
+  exists?: boolean
 }
 
 export interface AthleteOnboardingRequest {
@@ -123,8 +152,7 @@ export interface AthleteOnboardingRequest {
 
 export interface AthleteOnboardingResponse {
   profileId: string
-  accessToken: string
-  refreshToken: string
+  user: AuthUser
   profile: {
     firstName: string
     lastName: string
@@ -141,12 +169,14 @@ export interface AthleteOnboardingResponse {
 export interface LoginRequest {
   email: string
   password: string
+  portal: PortalType
 }
 
-export interface LoginResponse {
-  accessToken: string
-  refreshToken: string
+export type LoginResponse = AuthSessionResponse
+
+export interface RefreshResponse {
   user: AuthUser
+  csrfToken: string
 }
 
 export interface ForgotPasswordRequest {
@@ -154,18 +184,63 @@ export interface ForgotPasswordRequest {
 }
 
 export interface ForgotPasswordResponse {
-  success: boolean
   message: string
 }
 
 export interface ResetPasswordRequest {
-  resetToken: string
+  token: string
   newPassword: string
 }
 
 export interface ResetPasswordResponse {
-  success: boolean
   message: string
+}
+
+export interface VerifyEmailRequest {
+  token: string
+}
+
+export interface VerifyEmailResponse {
+  message: string
+}
+
+export interface CreateInvitationRequest {
+  email: string
+  role: InvitableRole
+  universityId?: string | null
+  expiresInHours?: number
+}
+
+export interface InvitationResponse {
+  id: string
+  email: string
+  role: InvitableRole
+  universityId?: string | null
+  expiresAt: string
+  message: string
+}
+
+export interface InvitationPreviewResponse {
+  email: string
+  role: InvitableRole
+  universityId?: string | null
+  existingAccount: boolean
+  expiresAt: string
+}
+
+export interface AcceptInvitationRequest {
+  token: string
+  password?: string
+  currentPassword?: string
+  firstName?: string
+  lastName?: string
+}
+
+export interface AcceptInvitationResponse {
+  user: AuthUser
+  csrfToken: string
+  mode: "user_created" | "role_appended"
+  passwordUnchanged: boolean
 }
 
 // ============================================================================
@@ -203,14 +278,15 @@ export interface UpdateAthleteProfilePayload {
   nationalIdNumber?: string
   sports?: string[]
   primaryPosition?: string
-  jerseyNumber?: number
+  jerseyNumber?: number | null
   dominantFoot?: "Right" | "Left" | "Both" | "None"
-  heightCm?: number
-  weightKg?: number
+  heightCm?: number | null
+  weightKg?: number | null
   bio?: string
   photoUrl?: string
   studentIdCardUrl?: string
   nationalIdFrontUrl?: string
+  medicalClearance?: MedicalClearance
 }
 
 export interface DocumentUploadResponse {

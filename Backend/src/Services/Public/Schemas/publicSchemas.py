@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class SponsorSchema(BaseModel):
     name: str = Field(..., description="Brand sponsor name")
     badge: str = Field(..., description="Short logo badge code (e.g. REDBULL)")
+    tier: Optional[str] = Field(default=None, description="Sponsor tier (e.g. Title Sponsor)")
+    tagline: Optional[str] = Field(default=None, description="Sponsor tagline")
     logoUrl: Optional[str] = Field(default=None, description="Brand icon URL")
 
 
@@ -27,6 +29,10 @@ class FeaturedTournamentSchema(BaseModel):
     coverImageUrl: str = Field(..., description="Banner image URL")
     teamsCount: int = Field(default=0, description="Participating teams count")
     sponsor: SponsorSchema = Field(..., description="Presenting brand sponsor")
+    sponsors: List[SponsorSchema] = Field(default_factory=list, description="All tournament sponsors")
+    participatingUniversities: List[str] = Field(
+        default_factory=list, description="Distinct participating university names"
+    )
     fanServices: List[FanServiceSchema] = Field(default_factory=list, description="On-site amenities")
 
     model_config = ConfigDict(

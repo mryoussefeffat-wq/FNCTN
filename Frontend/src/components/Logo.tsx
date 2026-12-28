@@ -1,3 +1,5 @@
+import { useLocation, useNavigate } from "react-router-dom"
+
 interface BrandLogoProps {
   size?: string
   subtitle?: string
@@ -45,7 +47,7 @@ export function FnIcon({
 
 /**
  * Shared FNCTN Brand Wordmark (`tracking-[0.06em]` = letter spacing 60).
- * Clickable everywhere to navigate home (`/`) and smoothly scroll to top.
+ * Clickable everywhere to navigate home (`/`) via React Router and smoothly scroll to top.
  */
 export function BrandLogo({
   size = "text-2xl",
@@ -55,11 +57,14 @@ export function BrandLogo({
   onClick,
   clickable = true,
 }: BrandLogoProps) {
+  const navigate = useNavigate()
+  const location = useLocation()
+
   function handleLogoClick() {
     if (onClick) {
       onClick()
-    } else {
-      window.dispatchEvent(new CustomEvent("fnctn:navigate-home"))
+    } else if (location.pathname !== "/") {
+      navigate("/")
     }
     window.scrollTo({ top: 0, behavior: "smooth" })
   }

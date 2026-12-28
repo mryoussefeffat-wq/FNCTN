@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import type { AthleteProfile, AthleteDocument } from "../../types/participant"
+import type { AthleteProfile, AthleteDocument, MedicalClearance } from "../../types/participant"
 import {
   EGYPTIAN_UNIVERSITIES,
   ACADEMIC_YEAR_OPTIONS,
@@ -7,6 +7,16 @@ import {
 import { STATIC_ASSETS } from "../../data/staticAssets"
 import UniversityCombobox from "../../components/UniversityCombobox"
 import MedicalClearanceCard from "./components/MedicalClearanceCard"
+
+const DEFAULT_MEDICAL_CLEARANCE: MedicalClearance = {
+  status: "not_submitted",
+  declarationAccepted: false,
+  fileName: null,
+  fileType: null,
+  fileSizeBytes: null,
+  fileUrl: null,
+  submittedAt: null,
+}
 
 interface ProfileSettingsViewProps {
   athlete: AthleteProfile
@@ -32,8 +42,12 @@ export default function ProfileSettingsView({
   onSaveProfile,
   isSaving = false,
 }: ProfileSettingsViewProps) {
-  const [form, setForm] = useState<AthleteProfile>(athlete)
+  const [form, setForm] = useState<AthleteProfile>({
+    ...athlete,
+    medicalClearance: athlete.medicalClearance || DEFAULT_MEDICAL_CLEARANCE,
+  })
   const [savedSuccess, setSavedSuccess] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   const currentAcademicYear = form.academicYear || "None"
   const hasLegacyAcademicYear =
@@ -43,13 +57,16 @@ export default function ProfileSettingsView({
   // Synchronize form when athlete ID changes or initial profile loads from empty state
   useEffect(() => {
     if (athlete.id && (form.id !== athlete.id || !form.email)) {
-      setForm(athlete)
+      setForm({
+        ...athlete,
+        medicalClearance: athlete.medicalClearance || DEFAULT_MEDICAL_CLEARANCE,
+      })
     }
   }, [athlete, form.id, form.email])
 
   function handleChange(
     field: keyof AthleteProfile,
-    value: string | number | string[] | AthleteDocument
+    value: string | number | null | string[] | AthleteDocument | MedicalClearance
   ) {
     setForm((prev) => ({
       ...prev,
@@ -59,16 +76,27 @@ export default function ProfileSettingsView({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    setSaveError(null)
+    setSavedSuccess(false)
     try {
       const saved = await onSaveProfile(form)
       if (saved) {
-        setForm(saved)
+        setForm({
+          ...saved,
+          medicalClearance: saved.medicalClearance || DEFAULT_MEDICAL_CLEARANCE,
+        })
       }
       setSavedSuccess(true)
       setTimeout(() => setSavedSuccess(false), 3500)
       window.scrollTo({ top: 0, behavior: "smooth" })
     } catch (err) {
       console.error("Save profile error:", err)
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Failed to save profile settings. Please try again."
+      setSaveError(msg)
+      window.scrollTo({ top: 0, behavior: "smooth" })
     }
   }
 
@@ -93,7 +121,7 @@ export default function ProfileSettingsView({
               Student Athlete Profile &amp; ID Verification
             </span>
             <h1 className="mt-1 font-sans font-bold text-2xl sm:text-3xl text-white">
-              Profile Settings &amp; Accreditation Desk
+              Profile Settings
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-[#8E8E93]">
               Update your collegiate eligibility credentials, National ID number, and medical clearance.
@@ -104,6 +132,15 @@ export default function ProfileSettingsView({
         {savedSuccess && (
           <div className="flex items-center gap-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 px-3.5 py-2 text-xs font-mono text-emerald-400 font-bold animate-in fade-in shrink-0">
             <span>✓</span> Profile updated successfully!
+          </div>
+        )}
+
+        {saveError && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-xl bg-red-500/20 border border-red-500/40 px-3.5 py-2 text-xs font-mono text-red-300 font-bold shrink-0"
+          >
+            <span>✕</span> {saveError}
           </div>
         )}
       </div>
@@ -162,7 +199,11 @@ export default function ProfileSettingsView({
         </section>
 
         {/* ---------------- SECTION 1B: MEDICAL FITNESS & CLEARANCE ---------------- */}
-        <MedicalClearanceCard athleteKey={athlete.id || athlete.email || "default"} />
+        <MedicalClearanceCard
+          athleteKey={athlete.id || athlete.email || "default"}
+          value={form.medicalClearance || DEFAULT_MEDICAL_CLEARANCE}
+          onChange={(next) => handleChange("medicalClearance", next)}
+        />
 
         {/* ---------------- SECTION 2: ACADEMIC DETAILS ---------------- */}
         <section className="rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 shadow-xl">
@@ -287,12 +328,15 @@ export default function ProfileSettingsView({
                 min="0"
                 max="99"
                 value={form.jerseyNumber !== null && form.jerseyNumber !== undefined ? form.jerseyNumber : ""}
-                onChange={(e) =>
-                  handleChange(
-                    "jerseyNumber",
-                    e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0
-                  )
-                }
+                onChange={(e) => {
+                  const raw = e.target.value
+                  if (raw === "") {
+                    handleChange("jerseyNumber", null)
+                  } else {
+                    const parsed = parseInt(raw, 10)
+                    handleChange("jerseyNumber", isNaN(parsed) ? null : parsed)
+                  }
+                }}
                 placeholder="e.g. 9"
                 className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white placeholder-[#8E8E93]/60 focus:border-[#A60E13] focus:outline-none transition font-mono"
               />
@@ -322,13 +366,17 @@ export default function ProfileSettingsView({
               </label>
               <input
                 type="number"
-                value={form.heightCm !== null && form.heightCm !== undefined && form.heightCm !== 0 ? form.heightCm : ""}
-                onChange={(e) =>
-                  handleChange(
-                    "heightCm",
-                    e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0
-                  )
-                }
+                min="1"
+                value={form.heightCm !== null && form.heightCm !== undefined && form.heightCm > 0 ? form.heightCm : ""}
+                onChange={(e) => {
+                  const raw = e.target.value
+                  if (raw === "") {
+                    handleChange("heightCm", null)
+                  } else {
+                    const parsed = parseInt(raw, 10)
+                    handleChange("heightCm", isNaN(parsed) || parsed <= 0 ? null : parsed)
+                  }
+                }}
                 placeholder="e.g. 180"
                 className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white placeholder-[#8E8E93]/60 focus:border-[#A60E13] focus:outline-none transition font-mono"
               />
@@ -340,13 +388,17 @@ export default function ProfileSettingsView({
               </label>
               <input
                 type="number"
-                value={form.weightKg !== null && form.weightKg !== undefined && form.weightKg !== 0 ? form.weightKg : ""}
-                onChange={(e) =>
-                  handleChange(
-                    "weightKg",
-                    e.target.value === "" ? 0 : parseInt(e.target.value, 10) || 0
-                  )
-                }
+                min="1"
+                value={form.weightKg !== null && form.weightKg !== undefined && form.weightKg > 0 ? form.weightKg : ""}
+                onChange={(e) => {
+                  const raw = e.target.value
+                  if (raw === "") {
+                    handleChange("weightKg", null)
+                  } else {
+                    const parsed = parseInt(raw, 10)
+                    handleChange("weightKg", isNaN(parsed) || parsed <= 0 ? null : parsed)
+                  }
+                }}
                 placeholder="e.g. 75"
                 className="w-full rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 text-sm text-white placeholder-[#8E8E93]/60 focus:border-[#A60E13] focus:outline-none transition font-mono"
               />

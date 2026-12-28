@@ -15,6 +15,7 @@ export interface TournamentSponsor {
   name: string
   tagline: string
   badge: string
+  tier?: string
 }
 
 export interface TournamentEvent {
@@ -25,6 +26,8 @@ export interface TournamentEvent {
   date: string
   venue: string
   sponsor: TournamentSponsor
+  sponsors?: TournamentSponsor[]
+  participatingUniversities?: string[]
   fanServices: FanService[]
   teamsCount: string
   prize?: string

@@ -20,8 +20,31 @@ DEFAULT_SEED_FEATURED: List[Dict[str, Any]] = [
         "sponsor": {
             "name": "Red Bull Egypt",
             "badge": "REDBULL",
+            "tier": "Title Sponsor",
             "logoUrl": "https://cdn.fnctn.eg/sponsors/redbull.png",
         },
+        "sponsors": [
+            {
+                "name": "Red Bull Egypt",
+                "badge": "REDBULL",
+                "tier": "Title Sponsor",
+                "logoUrl": "https://cdn.fnctn.eg/sponsors/redbull.png",
+            },
+            {
+                "name": "Nike Sports",
+                "badge": "NIKE",
+                "tier": "Official Apparel",
+                "logoUrl": "https://cdn.fnctn.eg/sponsors/nike.png",
+            },
+        ],
+        "participatingUniversities": [
+            "Cairo University",
+            "American University in Cairo (AUC)",
+            "German University in Cairo (GUC)",
+            "British University in Egypt (BUE)",
+            "Ain Shams University",
+            "MSA University",
+        ],
         "fanServices": [
             {"icon": "🍔", "label": "Food Trucks"},
             {"icon": "🎧", "label": "Live DJ Sets"},
@@ -42,8 +65,22 @@ DEFAULT_SEED_FEATURED: List[Dict[str, Any]] = [
         "sponsor": {
             "name": "Vodafone Egypt",
             "badge": "VODAFONE",
+            "tier": "Title Sponsor",
             "logoUrl": "https://cdn.fnctn.eg/sponsors/vodafone.png",
         },
+        "sponsors": [
+            {
+                "name": "Vodafone Egypt",
+                "badge": "VODAFONE",
+                "tier": "Title Sponsor",
+                "logoUrl": "https://cdn.fnctn.eg/sponsors/vodafone.png",
+            },
+        ],
+        "participatingUniversities": [
+            "Cairo University",
+            "American University in Cairo (AUC)",
+            "German University in Cairo (GUC)",
+        ],
         "fanServices": [
             {"icon": "🎾", "label": "Padel Clinic Demos"},
             {"icon": "🥤", "label": "Hydration Lounges"},
@@ -63,8 +100,23 @@ DEFAULT_SEED_FEATURED: List[Dict[str, Any]] = [
         "sponsor": {
             "name": "Nike Sports",
             "badge": "NIKE",
+            "tier": "Title Sponsor",
             "logoUrl": "https://cdn.fnctn.eg/sponsors/nike.png",
         },
+        "sponsors": [
+            {
+                "name": "Nike Sports",
+                "badge": "NIKE",
+                "tier": "Title Sponsor",
+                "logoUrl": "https://cdn.fnctn.eg/sponsors/nike.png",
+            },
+        ],
+        "participatingUniversities": [
+            "American University in Cairo (AUC)",
+            "Cairo University",
+            "German University in Cairo (GUC)",
+            "British University in Egypt (BUE)",
+        ],
         "fanServices": [
             {"icon": "🏀", "label": "All-Star Dunk Contest"},
             {"icon": "🏆", "label": "Championship Trophy Area"},
@@ -95,20 +147,57 @@ class SupaBasePublicRepository(PublicRepositoryInterface):
             for t in tournaments:
                 t_id = t["id"]
 
-                # Fetch Sponsors
+                # Fetch all sponsors ordered by sort_order
                 sponsors_res = (
                     self.client.table("tournament_sponsors")
-                    .select("name, badge, logo_url")
+                    .select("name, badge, tier, tagline, logo_url")
                     .eq("tournament_id", t_id)
-                    .limit(1)
+                    .order("sort_order")
                     .execute()
                 )
-                sponsor_data = sponsors_res.data[0] if (sponsors_res.data and len(sponsors_res.data) > 0) else None
-                sponsor = {
-                    "name": sponsor_data.get("name", "FNCTN Partner") if sponsor_data else "FNCTN Official",
-                    "badge": sponsor_data.get("badge", "FNCTN") if sponsor_data else "FNCTN",
-                    "logoUrl": sponsor_data.get("logo_url") if sponsor_data else None,
+                sponsors_rows = sponsors_res.data or []
+                sponsors_list: List[Dict[str, Any]] = []
+                for s_row in sponsors_rows:
+                    s_name = (s_row.get("name") or "").strip()
+                    if not s_name:
+                        continue
+                    sponsors_list.append({
+                        "name": s_name,
+                        "badge": s_row.get("badge") or s_name[:10].upper(),
+                        "tier": s_row.get("tier"),
+                        "tagline": s_row.get("tagline"),
+                        "logoUrl": s_row.get("logo_url"),
+                    })
+                sponsor = sponsors_list[0] if sponsors_list else {
+                    "name": "FNCTN Official",
+                    "badge": "FNCTN",
+                    "tier": None,
+                    "tagline": None,
+                    "logoUrl": None,
                 }
+
+                # Fetch distinct participating universities from enrolled teams
+                participating_universities: List[str] = []
+                try:
+                    tt_res = (
+                        self.client.table("tournament_teams")
+                        .select("teams(universities(name))")
+                        .eq("tournament_id", t_id)
+                        .execute()
+                    )
+                    seen_unis = set()
+                    for row in (tt_res.data or []):
+                        team_obj = row.get("teams")
+                        if isinstance(team_obj, dict):
+                            uni_obj = team_obj.get("universities")
+                            if isinstance(uni_obj, dict):
+                                uni_name = (uni_obj.get("name") or "").strip()
+                                if uni_name and uni_name.lower() not in seen_unis:
+                                    seen_unis.add(uni_name.lower())
+                                    participating_universities.append(uni_name)
+                    participating_universities.sort()
+                except Exception:
+                    pass
 
                 # Fetch Fan Services
                 services_res = (
@@ -138,6 +227,8 @@ class SupaBasePublicRepository(PublicRepositoryInterface):
                     "coverImageUrl": t.get("cover_image_url") or "https://images.unsplash.com/photo-1508098682722-e99c43a406b2",
                     "teamsCount": t.get("max_teams") or 16,
                     "sponsor": sponsor,
+                    "sponsors": sponsors_list,
+                    "participatingUniversities": participating_universities,
                     "fanServices": fan_services if fan_services else [{"icon": "🏆", "label": "Championship Trophy Area"}],
                 })
 

@@ -1,6 +1,7 @@
 """Athlete routes.
 
-Thin FastAPI routes for athlete dashboard, profile management, and document uploads.
+Thin FastAPI routes for athlete onboarding, dashboard, profile management, and document uploads.
+All routes require a verified ATHLETE (or ADMIN) cookie session.
 """
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
@@ -14,17 +15,17 @@ from Athlete.Controllers.athleteController import (
     get_dashboard,
     get_profile,
     update_profile,
-    upload_document,
     upload_document_to_storage,
 )
 from Athlete.dependencies import get_athlete_repo, get_current_athlete_id
 from Athlete.Repositories.Interfaces.athleteRepositoryInterface import AthleteRepositoryInterface
+from Authentication.Controllers.authControllers import submit_athlete_onboarding
+from Authentication.Repositories.Interfaces.authInterface import AuthRepositoryInterface
 from Authentication.Schemas.authSchemas import (
     AthleteOnboardingRequest,
     AthleteOnboardingResponse,
 )
-from Authentication.Controllers.authControllers import submit_athlete_onboarding
-from Authentication.dependencies import get_auth_repo
+from Authentication.dependencies import AuthenticatedUser, get_auth_repo, require_athlete_portal
 
 router = APIRouter(prefix="/athlete", tags=["athlete"])
 
@@ -33,14 +34,14 @@ router = APIRouter(prefix="/athlete", tags=["athlete"])
     "/onboarding",
     response_model=AthleteOnboardingResponse,
     status_code=status.HTTP_200_OK,
-    summary="Submit athlete onboarding details (alias)",
+    summary="Submit athlete onboarding questionnaire",
 )
 async def athlete_onboarding(
     payload: AthleteOnboardingRequest,
-    user_id: str = Depends(get_current_athlete_id),
-    repo=Depends(get_auth_repo),
+    current_user: AuthenticatedUser = Depends(require_athlete_portal),
+    auth_repo: AuthRepositoryInterface = Depends(get_auth_repo),
 ):
-    return submit_athlete_onboarding(payload, user_id=user_id, repo=repo)
+    return submit_athlete_onboarding(payload, current_user=current_user, repo=auth_repo)
 
 
 @router.get(
@@ -48,7 +49,6 @@ async def athlete_onboarding(
     response_model=AthleteDashboardResponse,
     status_code=status.HTTP_200_OK,
     summary="Get athlete dashboard command center",
-    description="Returns upcoming fixtures, active team snapshot, and priority accreditation alerts.",
 )
 async def dashboard(
     user_id: str = Depends(get_current_athlete_id),
@@ -61,8 +61,7 @@ async def dashboard(
     "/profile",
     response_model=AthleteProfileResponse,
     status_code=status.HTTP_200_OK,
-    summary="Get athlete profile details",
-    description="Returns athletic parameters, academic credentials, and accreditation document review states.",
+    summary="Get athlete profile details (owner only)",
 )
 async def profile(
     user_id: str = Depends(get_current_athlete_id),
@@ -75,8 +74,7 @@ async def profile(
     "/profile",
     response_model=AthleteProfileResponse,
     status_code=status.HTTP_200_OK,
-    summary="Update athlete profile details",
-    description="Modifies editable biometric parameters, academic department, and field positions.",
+    summary="Update athlete profile details (owner only)",
 )
 async def update_athlete_profile_endpoint(
     payload: UpdateAthleteProfilePayload,
@@ -90,8 +88,7 @@ async def update_athlete_profile_endpoint(
     "/documents",
     response_model=DocumentUploadResponse,
     status_code=status.HTTP_200_OK,
-    summary="Upload accreditation ID card",
-    description="Uploads official student card or national ID image directly to Supabase Storage athlete-documents bucket, transitioning verification state to under_review.",
+    summary="Upload accreditation ID card (owner only)",
 )
 async def upload_document_endpoint(
     documentType: str = Form(...),
@@ -108,28 +105,3 @@ async def upload_document_endpoint(
         content_type=file.content_type or "image/jpeg",
         repo=repo,
     )
-
-
-from Authentication.Schemas.authSchemas import (
-    AthleteOnboardingRequest,
-    AthleteOnboardingResponse,
-)
-from Authentication.Controllers.authControllers import submit_athlete_onboarding
-from Authentication.dependencies import get_auth_repo
-from Authentication.Repositories.Interfaces.authInterface import AuthRepositoryInterface
-
-
-@router.post(
-    "/onboarding",
-    response_model=AthleteOnboardingResponse,
-    status_code=status.HTTP_200_OK,
-    summary="Submit athlete onboarding questionnaire",
-    description="Associates university, sport disciplines, and athletic biometrics upon initial signup.",
-)
-async def athlete_onboarding_endpoint(
-    payload: AthleteOnboardingRequest,
-    user_id: str = Depends(get_current_athlete_id),
-    auth_repo: AuthRepositoryInterface = Depends(get_auth_repo),
-):
-    return submit_athlete_onboarding(payload, user_id=user_id, repo=auth_repo)
-

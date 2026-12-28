@@ -488,6 +488,22 @@ class SupaBaseTeamRepository(TeamRepositoryInterface):
             print(f"[WARN] Error in join_team_by_code: {e}")
             return None
 
+    def is_team_captain(self, user_id: str, team_id: str) -> bool:
+        try:
+            res = (
+                self.client.table("team_members")
+                .select("id")
+                .eq("team_id", str(team_id))
+                .eq("user_id", str(user_id))
+                .eq("role", "CAPTAIN")
+                .eq("status", "ACTIVE")
+                .limit(1)
+                .execute()
+            )
+            return bool(res.data)
+        except Exception:
+            return False
+
     def get_team_preview_by_code(self, code: str) -> Optional[Dict[str, Any]]:
         clean_code = code.replace("-", "").replace(" ", "").upper()
         try:

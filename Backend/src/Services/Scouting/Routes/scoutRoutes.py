@@ -1,11 +1,12 @@
 """Scouting and Talent Discovery routes.
 
-Thin FastAPI routes for talent directory search, athletic telemetry filtering, and private scouting bookmarks.
+Locked strictly to SCOUT and ADMIN roles.
+Returns safe public athlete DTOs (zero KYC PII) and persists bookmarks per scout_id.
 """
 
 from typing import Optional
 from fastapi import APIRouter, Depends, Query, status
-from Athlete.dependencies import get_current_athlete_id
+from Authentication.dependencies import AuthenticatedUser, require_scout_portal
 from Scouting.Controllers.scoutController import search_athletes, toggle_bookmark
 from Scouting.dependencies import get_scout_repo
 from Scouting.Repositories.Interfaces.scoutRepositoryInterface import ScoutRepositoryInterface
@@ -18,8 +19,8 @@ router = APIRouter(prefix="/scout", tags=["scouting"])
     "/athletes",
     response_model=TalentDirectoryResponse,
     status_code=status.HTTP_200_OK,
-    summary="Search talent directory with filters",
-    description="Searchable athlete database filterable by sport, position, min goals, and university.",
+    summary="Search talent directory with filters (SCOUT / ADMIN)",
+    description="Searchable safe public athlete database filterable by sport, position, min goals, and university.",
 )
 async def directory(
     sport: Optional[str] = Query(default=None),
@@ -29,11 +30,11 @@ async def directory(
     search: Optional[str] = Query(default=None),
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=20, ge=1, le=100),
-    scout_id: str = Depends(get_current_athlete_id),
+    current_user: AuthenticatedUser = Depends(require_scout_portal),
     repo: ScoutRepositoryInterface = Depends(get_scout_repo),
 ):
     return search_athletes(
-        scout_id=scout_id,
+        scout_id=current_user.id,
         sport=sport,
         university=university,
         position=position,
@@ -48,12 +49,12 @@ async def directory(
 @router.post(
     "/bookmarks",
     status_code=status.HTTP_200_OK,
-    summary="Bookmark or unbookmark athlete",
-    description="Toggles bookmark state for an athlete and records private scouting evaluation notes.",
+    summary="Bookmark or unbookmark athlete (SCOUT / ADMIN)",
+    description="Persists per-scout bookmark state in `scout_bookmarks` scoped to current_user.id.",
 )
 async def bookmark_athlete(
     payload: ScoutBookmarkPayload,
-    scout_id: str = Depends(get_current_athlete_id),
+    current_user: AuthenticatedUser = Depends(require_scout_portal),
     repo: ScoutRepositoryInterface = Depends(get_scout_repo),
 ):
-    return toggle_bookmark(scout_id, payload, repo)
+    return toggle_bookmark(current_user.id, payload, repo)

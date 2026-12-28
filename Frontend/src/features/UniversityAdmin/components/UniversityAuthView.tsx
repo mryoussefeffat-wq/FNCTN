@@ -84,6 +84,7 @@ export default function UniversityAuthView({
       const payload: LoginRequest = {
         email: loginEmail.trim(),
         password: loginPassword,
+        portal: "university",
       }
       const response = await login(payload)
       if (response.user) {
@@ -133,17 +134,9 @@ export default function UniversityAuthView({
         email: registerEmail.trim(),
         password: registerPassword,
         fullName: fullName.trim(),
-        role: "university",
       }
       const response = await register(payload)
-      const newUser: AuthUser = {
-        id: response.userId,
-        email: response.email,
-        fullName: fullName.trim(),
-        role: "university",
-        isOnboardingComplete: false,
-      }
-      onRegisterSuccess(newUser)
+      onRegisterSuccess(response.user)
     } catch (err: unknown) {
       const error = err as Error
       const msg = error.message || "Account creation failed. Please try again."
