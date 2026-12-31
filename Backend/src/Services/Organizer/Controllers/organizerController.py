@@ -7,9 +7,12 @@ from Organizer.Repositories.Interfaces.organizerRepositoryInterface import (
 from Organizer.Schemas.organizerSchemas import (
     AddTeamPlayersPayload,
     CreateOrganizerTeamPayload,
+    CreateTournamentGroupPayload,
+    CreateTournamentMatchPayload,
     CreateTournamentPayload,
     EndMatchPayload,
     EnrollTeamPayload,
+    FixtureMatchSchema,
     LiveMatchControllerState,
     MatchClockUpdatePayload,
     MatchScoreEventPayload,
@@ -28,12 +31,15 @@ from Organizer.Schemas.organizerSchemas import (
     TournamentEnrollmentsResponse,
     TournamentFeaturedResponse,
     TournamentFixturesResponse,
+    TournamentGroupsResponse,
+    TournamentMatchesListResponse,
     TournamentScheduleResponse,
     TournamentSetupData,
     TournamentVisibilityPayload,
     TournamentVisibilityResponse,
     UniversityPlayersResponse,
     UpdateFixtureMatchPayload,
+    UpdateTournamentGroupPayload,
     UpdateTournamentSetupPayload,
     VerificationDeskResponse,
 )
@@ -120,6 +126,7 @@ def save_bracket(
         tournament_id,
         payload.bracketSize,
         [m.model_dump() for m in payload.bracketMatches],
+        include_third_place=payload.includeThirdPlace,
     )
     return TournamentBracketResponse(**data)
 
@@ -226,8 +233,72 @@ def unenroll_team(
 
 
 # ------------------------------------------
-# FIXTURES CONTROL
+# GROUPS & AUTO-CALCULATED STANDINGS
 # ------------------------------------------
+def get_groups(
+    tournament_id: str, repo: OrganizerRepositoryInterface
+) -> TournamentGroupsResponse:
+    data = repo.get_tournament_groups(tournament_id)
+    return TournamentGroupsResponse(**data)
+
+
+def create_group(
+    tournament_id: str,
+    payload: CreateTournamentGroupPayload,
+    repo: OrganizerRepositoryInterface,
+) -> TournamentGroupsResponse:
+    data = repo.create_tournament_group(tournament_id, payload.model_dump())
+    return TournamentGroupsResponse(**data)
+
+
+def update_group(
+    tournament_id: str,
+    group_id: str,
+    payload: UpdateTournamentGroupPayload,
+    repo: OrganizerRepositoryInterface,
+) -> TournamentGroupsResponse:
+    data = repo.update_tournament_group(
+        tournament_id, group_id, payload.model_dump(exclude_unset=True)
+    )
+    return TournamentGroupsResponse(**data)
+
+
+def delete_group(
+    tournament_id: str, group_id: str, repo: OrganizerRepositoryInterface
+) -> dict:
+    success = repo.delete_tournament_group(tournament_id, group_id)
+    return {"success": success}
+
+
+# ------------------------------------------
+# FIXTURES CONTROL & MATCHES CRUD
+# ------------------------------------------
+def list_matches(
+    tournament_id: str,
+    match_type: Optional[str],
+    group_id: Optional[str],
+    repo: OrganizerRepositoryInterface,
+) -> TournamentMatchesListResponse:
+    data = repo.list_tournament_matches(
+        tournament_id, match_type=match_type, group_id=group_id
+    )
+    return TournamentMatchesListResponse(**data)
+
+
+def create_match(
+    tournament_id: str,
+    payload: CreateTournamentMatchPayload,
+    repo: OrganizerRepositoryInterface,
+) -> FixtureMatchSchema:
+    data = repo.create_tournament_match(tournament_id, payload.model_dump())
+    return FixtureMatchSchema(**data)
+
+
+def delete_match(match_id: str, repo: OrganizerRepositoryInterface) -> dict:
+    success = repo.delete_tournament_match(match_id)
+    return {"success": success}
+
+
 def get_fixtures(
     tournament_id: str, repo: OrganizerRepositoryInterface
 ) -> TournamentFixturesResponse:
@@ -238,7 +309,7 @@ def get_fixtures(
 def update_fixture_match(
     match_id: str, payload: UpdateFixtureMatchPayload, repo: OrganizerRepositoryInterface
 ) -> TournamentFixturesResponse:
-    data = repo.update_fixture_match(match_id, payload.model_dump())
+    data = repo.update_fixture_match(match_id, payload.model_dump(exclude_unset=True))
     return TournamentFixturesResponse(**data)
 
 

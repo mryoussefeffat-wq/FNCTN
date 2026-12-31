@@ -15,8 +15,9 @@ import { POPULAR_SPORTS } from "../../utils/constants"
 import { getTournamentFallbackImage } from "../../data/staticAssets"
 import TournamentBracketBuilder from "./components/TournamentBracketBuilder"
 import TournamentOrganizationView from "./components/TournamentOrganizationView"
+import GroupsAndStandingsManager from "./components/GroupsAndStandingsManager"
 
-type StudioSection = "info" | "setup" | "organization"
+type StudioSection = "info" | "groups" | "setup" | "organization"
 
 interface TournamentSetupViewProps {
   selectedTournamentId: string | null
@@ -26,6 +27,7 @@ interface TournamentSetupViewProps {
   onSelectTournament: (id: string) => void
   onTournamentsMutated: (newSelectedId?: string) => Promise<void>
   onBackToDashboard: () => void
+  onOpenManageTeams?: () => void
 }
 
 export default function TournamentSetupView({
@@ -36,6 +38,7 @@ export default function TournamentSetupView({
   onSelectTournament,
   onTournamentsMutated,
   onBackToDashboard,
+  onOpenManageTeams,
 }: TournamentSetupViewProps) {
   const [activeSection, setActiveSection] = useState<StudioSection>("info")
   const [isCreating, setIsCreating] = useState(false)
@@ -79,6 +82,9 @@ export default function TournamentSetupView({
   const [ticketValidationError, setTicketValidationError] = useState<string | null>(null)
   const [paymentInstructions, setPaymentInstructions] = useState("")
   const [rulesSummary, setRulesSummary] = useState("")
+  const [pointsWin, setPointsWin] = useState(3)
+  const [pointsDraw, setPointsDraw] = useState(1)
+  const [pointsLoss, setPointsLoss] = useState(0)
   const [fanServices, setFanServices] = useState<OrganizerFanService[]>([])
   const [newFanServiceText, setNewFanServiceText] = useState("")
   const [sponsors, setSponsors] = useState<OrganizerSponsor[]>([])
@@ -125,6 +131,9 @@ export default function TournamentSetupView({
     setTicketValidationError(null)
     setPaymentInstructions(t.paymentInstructions)
     setRulesSummary(t.rules.summary)
+    setPointsWin(t.pointsWin ?? 3)
+    setPointsDraw(t.pointsDraw ?? 1)
+    setPointsLoss(t.pointsLoss ?? 0)
     setFanServices(t.fanServices.filter((s) => s.enabled !== false))
     setSponsors(t.sponsors)
   }, [studio.info, isCreating])
@@ -174,6 +183,7 @@ export default function TournamentSetupView({
       totalExpectedFeesEgp: 0,
       pendingVerificationsCount: 0,
       bracketSize: studio.bracket?.bracketSize ?? selectedDropdownItem.bracketSize,
+      includeThirdPlace: Boolean(studio.bracket?.includeThirdPlace),
       assignedTeams: studio.bracket?.assignedTeams ?? [],
       bracketMatches: (studio.bracket?.bracketMatches ?? []).map((m) => ({
         id: m.id || `m-${m.matchNumber}`,
@@ -222,6 +232,9 @@ export default function TournamentSetupView({
     setTicketValidationError(null)
     setPaymentInstructions("")
     setRulesSummary("")
+    setPointsWin(3)
+    setPointsDraw(1)
+    setPointsLoss(0)
     setFanServices([])
     setNewFanServiceText("")
     setSponsors([])
@@ -508,6 +521,9 @@ export default function TournamentSetupView({
           showTicketCapacity,
           fanTicketModalities: fanTicketModalities.trim() || null,
           fanTickets: serializedFanTickets,
+          pointsWin: Math.max(0, Math.round(Number(pointsWin) || 0)),
+          pointsDraw: Math.max(0, Math.round(Number(pointsDraw) || 0)),
+          pointsLoss: Math.max(0, Math.round(Number(pointsLoss) || 0)),
           paymentInstructions: paymentInstructions.trim(),
           rulesSummary: rulesSummary.trim(),
           bracketSize: Number(maxTeams) <= 4 ? 4 : Number(maxTeams) <= 8 ? 8 : 16,
@@ -543,6 +559,9 @@ export default function TournamentSetupView({
         showTicketCapacity,
         fanTicketModalities: fanTicketModalities.trim() || null,
         fanTickets: serializedFanTickets,
+        pointsWin: Math.max(0, Math.round(Number(pointsWin) || 0)),
+        pointsDraw: Math.max(0, Math.round(Number(pointsDraw) || 0)),
+        pointsLoss: Math.max(0, Math.round(Number(pointsLoss) || 0)),
         paymentInstructions: paymentInstructions.trim(),
         rulesSummary: rulesSummary.trim(),
         fanServices,
@@ -570,9 +589,15 @@ export default function TournamentSetupView({
   async function handleSaveBracketSchema(
     bracketSize: 4 | 8 | 16,
     bracketMatches: BracketMatchNode[],
+    includeThirdPlace: boolean,
   ) {
     if (!selectedTournamentId) return
-    await studio.saveBracket(selectedTournamentId, bracketSize, bracketMatches)
+    await studio.saveBracket(
+      selectedTournamentId,
+      bracketSize,
+      bracketMatches,
+      includeThirdPlace,
+    )
     await onTournamentsMutated()
   }
 
@@ -580,9 +605,11 @@ export default function TournamentSetupView({
     studio.mutationError ||
     (activeSection === "info"
       ? studio.infoError
-      : activeSection === "setup"
-        ? studio.bracketError
-        : studio.scheduleError)
+      : activeSection === "groups"
+        ? studio.groupsError
+        : activeSection === "setup"
+          ? studio.bracketError
+          : studio.scheduleError)
 
   return (
     <div className="space-y-6 sm:space-y-7 max-w-7xl mx-auto">
@@ -718,6 +745,19 @@ export default function TournamentSetupView({
 
               <button
                 type="button"
+                onClick={() => setActiveSection("groups")}
+                className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+                  activeSection === "groups"
+                    ? "border-[#A60E13] bg-[#A60E13] text-white shadow-md shadow-[#A60E13]/30"
+                    : "border-[#1F1F24] bg-[#0A0A0A] text-[#8E8E93] hover:border-white/30 hover:text-white"
+                }`}
+              >
+                <span>📊</span>
+                <span>Groups &amp; Standings</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setActiveSection("setup")}
                 className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
                   activeSection === "setup"
@@ -726,7 +766,7 @@ export default function TournamentSetupView({
                 }`}
               >
                 <span>🏆</span>
-                <span>Tournament Setup</span>
+                <span>Knockout Bracket</span>
               </button>
 
               <button
@@ -752,6 +792,27 @@ export default function TournamentSetupView({
         )}
       </div>
 
+      {/* ---------------- SECTION G: GROUPS & AUTO-CALCULATED STANDINGS ---------------- */}
+      {!isCreating && activeSection === "groups" && selectedTournamentId && (
+        <GroupsAndStandingsManager
+          data={studio.groups ?? null}
+          loading={studio.groupsLoading}
+          isSaving={studio.isSaving}
+          error={studio.mutationError || studio.groupsError}
+          onCreateGroup={async (payload) => {
+            await studio.createGroup(selectedTournamentId, payload)
+          }}
+          onUpdateGroup={async (groupId, payload) => {
+            await studio.updateGroup(selectedTournamentId, groupId, payload)
+          }}
+          onDeleteGroup={async (groupId) => {
+            await studio.deleteGroup(selectedTournamentId, groupId)
+          }}
+          onRefresh={studio.refreshGroups}
+          onOpenManageTeams={onOpenManageTeams}
+        />
+      )}
+
       {/* ---------------- SECTION B: TOURNAMENT SETUP (DRAG & DROP BRACKET SCHEMA) ---------------- */}
       {!isCreating && activeSection === "setup" && (
         studio.bracketLoading && !studio.bracket ? (
@@ -761,7 +822,10 @@ export default function TournamentSetupView({
         ) : bracketTournamentObj ? (
           <TournamentBracketBuilder
             tournament={bracketTournamentObj}
-            onSaveSchema={(sz, matches) => void handleSaveBracketSchema(sz, matches)}
+            onSaveSchema={(sz, matches, includeTp) =>
+              void handleSaveBracketSchema(sz, matches, includeTp)
+            }
+            onOpenManageTeams={onOpenManageTeams}
           />
         ) : null
       )}
@@ -1091,11 +1155,80 @@ export default function TournamentSetupView({
               )}
             </section>
 
-            {/* 2. MATCH RULES & REGULATIONS */}
-            <section className="rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 space-y-4 shadow-xl">
+            {/* 2. MATCH RULES, SCORING POINTS & REGULATIONS */}
+            <section className="rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 space-y-5 shadow-xl">
               <h2 className="font-sans font-bold text-lg text-white border-b border-[#1F1F24] pb-3">
-                2. Match Rules &amp; Regulations
+                2. Match Rules, Scoring Points &amp; Regulations
               </h2>
+
+              <div className="rounded-2xl border border-[#1F1F24] bg-[#000000] p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-white block">
+                      Group Standings Points System
+                    </span>
+                    <span className="text-[11px] text-[#8E8E93]">
+                      Customize Win / Draw / Loss points for this sport (e.g. Football 3/1/0, Basketball 2/0/1). Updating these values automatically recalculates all group standings.
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <label
+                      htmlFor="studio-points-win"
+                      className="block font-mono text-[10px] uppercase text-emerald-400 mb-1"
+                    >
+                      Points per Win
+                    </label>
+                    <input
+                      id="studio-points-win"
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={pointsWin}
+                      onChange={(e) => setPointsWin(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                      className="w-full rounded-xl border border-[#1F1F24] bg-[#0A0A0A] px-3 py-2 text-sm font-mono font-bold text-white focus:border-[#A60E13] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="studio-points-draw"
+                      className="block font-mono text-[10px] uppercase text-amber-300 mb-1"
+                    >
+                      Points per Draw
+                    </label>
+                    <input
+                      id="studio-points-draw"
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={pointsDraw}
+                      onChange={(e) => setPointsDraw(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                      className="w-full rounded-xl border border-[#1F1F24] bg-[#0A0A0A] px-3 py-2 text-sm font-mono font-bold text-white focus:border-[#A60E13] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="studio-points-loss"
+                      className="block font-mono text-[10px] uppercase text-[#8E8E93] mb-1"
+                    >
+                      Points per Loss
+                    </label>
+                    <input
+                      id="studio-points-loss"
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={pointsLoss}
+                      onChange={(e) => setPointsLoss(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                      className="w-full rounded-xl border border-[#1F1F24] bg-[#0A0A0A] px-3 py-2 text-sm font-mono font-bold text-white focus:border-[#A60E13] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
 
               <div>
                 <label className="block font-mono text-[10px] uppercase text-[#8E8E93] mb-1">

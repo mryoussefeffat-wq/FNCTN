@@ -411,6 +411,10 @@ export default function OrganizerContainer({
             onSelectTournament={(id) => setSelectedTournamentId(id)}
             onTournamentsMutated={handleTournamentsMutated}
             onBackToDashboard={() => setActiveTab("dashboard")}
+            onOpenManageTeams={() => {
+              setActiveTab("teams")
+              window.scrollTo({ top: 0, behavior: "smooth" })
+            }}
           />
         )}
 
@@ -452,6 +456,14 @@ export default function OrganizerContainer({
             tournamentsListLoading={tournamentsListLoading}
             onSelectTournament={(id) => setSelectedTournamentId(id)}
             onBackToDashboard={() => setActiveTab("dashboard")}
+            onOpenManageTeams={() => {
+              setActiveTab("teams")
+              window.scrollTo({ top: 0, behavior: "smooth" })
+            }}
+            onOpenBracketSetup={() => {
+              setActiveTab("setup")
+              window.scrollTo({ top: 0, behavior: "smooth" })
+            }}
           />
         )}
       </main>

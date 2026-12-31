@@ -4,11 +4,13 @@ import { getTournamentFallbackImage } from "../data/staticAssets"
 interface TournamentCardProps {
   event: TournamentEvent
   onSelect: (event: TournamentEvent) => void
+  onFollowScore?: (tournamentId: string) => void
 }
 
 export default function TournamentCard({
   event,
   onSelect,
+  onFollowScore,
 }: TournamentCardProps) {
   return (
     <div
@@ -128,22 +130,35 @@ export default function TournamentCard({
 
         {/* Card Tap CTA */}
         <div className="mt-auto pt-4 sm:pt-5">
-          <div className="flex min-h-[44px] items-center justify-between border-t border-[#1F1F24] pt-3.5">
+          <div className="flex min-h-[44px] items-center justify-between gap-2 border-t border-[#1F1F24] pt-3.5">
             <span className="font-mono text-xs font-bold text-white transition group-hover:text-[#A60E13]">
               View Tournament Hub →
             </span>
-            <span className="rounded-full bg-[#A60E13]/15 p-1.5 text-[#A60E13]">
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
+            {onFollowScore ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onFollowScore(event.id)
+                }}
+                className="rounded-lg border border-[#A60E13]/50 bg-[#A60E13]/15 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-white transition hover:bg-[#A60E13] cursor-pointer"
               >
-                <path d="M5 12h14M12 5l7 7-7 7" />
-              </svg>
-            </span>
+                Follow Score
+              </button>
+            ) : (
+              <span className="rounded-full bg-[#A60E13]/15 p-1.5 text-[#A60E13]">
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                >
+                  <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+              </span>
+            )}
           </div>
         </div>
       </div>

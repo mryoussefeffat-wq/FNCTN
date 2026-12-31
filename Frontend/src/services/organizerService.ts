@@ -11,6 +11,7 @@ import type {
   CommitteeTournament,
   FixtureMatchStatus,
   IdVerificationStatus,
+  MatchType,
   OrganizerFanService,
   OrganizerFanTicketTier,
   OrganizerManagedTeam,
@@ -72,6 +73,9 @@ export interface OrganizerDashboardTournamentSummary {
   showTicketCapacity: boolean
   fanTicketModalities?: string | null
   fanTickets: FanTicketTierApiResponse[]
+  pointsWin: number
+  pointsDraw: number
+  pointsLoss: number
   collectedFeesEgp: number
   totalExpectedFeesEgp: number
   pendingVerificationsCount: number
@@ -118,6 +122,9 @@ export interface CreateTournamentApiPayload {
   showTicketCapacity?: boolean
   fanTicketModalities?: string | null
   fanTickets?: FanTicketTierApiInput[]
+  pointsWin?: number
+  pointsDraw?: number
+  pointsLoss?: number
   paymentInstructions?: string
   rulesSummary?: string
   bracketSize?: 4 | 8 | 16
@@ -148,6 +155,9 @@ export interface TournamentInfoApiResponse {
   showTicketCapacity: boolean
   fanTicketModalities?: string | null
   fanTickets: FanTicketTierApiResponse[]
+  pointsWin: number
+  pointsDraw: number
+  pointsLoss: number
   paymentInstructions: string
   bracketSize: 4 | 8 | 16
   rules: {
@@ -181,6 +191,9 @@ export interface UpdateTournamentInfoApiPayload {
   showTicketCapacity?: boolean
   fanTicketModalities?: string | null
   fanTickets?: FanTicketTierApiInput[]
+  pointsWin?: number
+  pointsDraw?: number
+  pointsLoss?: number
   paymentInstructions?: string
   rulesSummary?: string
   sponsors?: OrganizerSponsor[]
@@ -201,6 +214,7 @@ export interface TournamentFeaturedApiResponse {
 export interface TournamentBracketApiResponse {
   tournamentId: string
   bracketSize: 4 | 8 | 16
+  includeThirdPlace: boolean
   assignedTeams: TournamentTeamSlot[]
   bracketMatches: {
     id?: string | null
@@ -271,10 +285,67 @@ export interface TournamentEnrollmentsApiResponse {
   enrolledTeams: TournamentTeamSlot[]
 }
 
+export interface OrganizerStandingRow {
+  rank: number
+  teamId: string
+  teamName: string
+  university: string
+  code: string
+  color: string
+  played: number
+  won: number
+  drawn: number
+  lost: number
+  scored: number
+  conceded: number
+  diff: number
+  points: number
+}
+
+export interface OrganizerGroup {
+  id: string
+  name: string
+  sortOrder: number
+  teamIds: string[]
+  standings: OrganizerStandingRow[]
+}
+
+export interface ApprovedTeamAssignment extends TournamentTeamSlot {
+  groupId: string | null
+  groupName: string | null
+}
+
+export interface TournamentGroupsApiResponse {
+  tournamentId: string
+  tournamentTitle: string
+  pointsWin: number
+  pointsDraw: number
+  pointsLoss: number
+  approvedTeams: ApprovedTeamAssignment[]
+  groups: OrganizerGroup[]
+}
+
+export interface CreateTournamentGroupApiPayload {
+  name: string
+  sortOrder?: number
+  teamIds: string[]
+}
+
+export interface UpdateTournamentGroupApiPayload {
+  name?: string
+  sortOrder?: number
+  teamIds?: string[]
+}
+
 export interface FixtureMatchApiItem {
   matchId: string
+  matchType: MatchType
+  groupId?: string | null
+  groupName?: string | null
   roundNumber: number
   matchNumber: number
+  bracketSlot?: number | null
+  isThirdPlace: boolean
   stage: string
   label: string
   teamA: TournamentTeamSlot | null
@@ -283,6 +354,8 @@ export interface FixtureMatchApiItem {
   placeholderB: string
   scoreA: number
   scoreB: number
+  penaltyScoreA?: number | null
+  penaltyScoreB?: number | null
   winnerSlot: "teamA" | "teamB" | null
   winnerTeamId?: string | null
   status: FixtureMatchStatus
@@ -305,15 +378,57 @@ export interface TournamentFixturesApiResponse {
   sport: string
   bracketSize: 4 | 8 | 16
   champion: TournamentTeamSlot | null
+  thirdPlaceMatch?: FixtureMatchApiItem | null
   rounds: FixtureRoundApiItem[]
+  updatedMatch?: FixtureMatchApiItem | null
+}
+
+export interface TournamentMatchesListApiResponse {
+  tournamentId: string
+  tournamentTitle: string
+  sport: string
+  pointsWin: number
+  pointsDraw: number
+  pointsLoss: number
+  approvedTeams: ApprovedTeamAssignment[]
+  groups: OrganizerGroup[]
+  matches: FixtureMatchApiItem[]
+}
+
+export interface CreateTournamentMatchApiPayload {
+  matchType: MatchType
+  groupId?: string | null
+  stage?: string | null
+  label?: string | null
+  roundNumber?: number | null
+  bracketSlot?: number | null
+  isThirdPlace?: boolean
+  teamAId?: string | null
+  teamBId?: string | null
+  placeholderA?: string | null
+  placeholderB?: string | null
+  date?: string | null
+  startTime?: string | null
+  endTime?: string | null
+  venue?: string | null
+  note?: string | null
 }
 
 export interface UpdateFixtureMatchApiPayload {
-  scoreA: number
-  scoreB: number
+  scoreA?: number | null
+  scoreB?: number | null
+  penaltyScoreA?: number | null
+  penaltyScoreB?: number | null
   status: FixtureMatchStatus
-  winnerSlot: "teamA" | "teamB" | null
-  note?: string
+  winnerSlot?: "teamA" | "teamB" | null
+  winnerTeamId?: string | null
+  note?: string | null
+  teamAId?: string | null
+  teamBId?: string | null
+  date?: string | null
+  startTime?: string | null
+  endTime?: string | null
+  venue?: string | null
 }
 
 export interface VerificationDeskApiResponse {
@@ -361,6 +476,9 @@ export function mapInfoToCommitteeTournament(
       status: tk.status || "AVAILABLE",
       sortOrder: tk.sortOrder ?? 0,
     })),
+    pointsWin: info.pointsWin ?? 3,
+    pointsDraw: info.pointsDraw ?? 1,
+    pointsLoss: info.pointsLoss ?? 0,
     paymentInstructions: info.paymentInstructions || "",
     rules: {
       matchDurationMinutes: info.rules?.matchDurationMinutes ?? 90,
@@ -400,11 +518,15 @@ function invalidateTournamentCaches(
   cacheManager.invalidate(["organizer", "dashboard"])
   cacheManager.invalidate(["organizer", "tournaments"])
   cacheManager.invalidate(["public", "landing"])
+  cacheManager.invalidate(["public", "scores"])
   cacheManager.invalidate("public")
   if (invalidateAllTournamentInfo) {
     cacheManager.invalidate(["organizer", "tournament"])
   } else if (tournamentId) {
     cacheManager.invalidate(["organizer", "tournament", tournamentId, "info"])
+    cacheManager.invalidate(["organizer", "tournament", tournamentId, "groups"])
+    cacheManager.invalidate(["organizer", "tournament", tournamentId, "matches"])
+    cacheManager.invalidate(["organizer", "tournament", tournamentId, "fixtures"])
     cacheManager.invalidate(["organizer", "tournament", tournamentId])
   }
 }
@@ -532,11 +654,13 @@ export async function saveTournamentBracket(
   tournamentId: string,
   bracketSize: 4 | 8 | 16,
   bracketMatches: BracketMatchNode[],
+  includeThirdPlace = false,
 ): Promise<TournamentBracketApiResponse> {
   const result = await apiClient.put<TournamentBracketApiResponse>(
     `/organizer/tournaments/${tournamentId}/bracket`,
     {
       bracketSize,
+      includeThirdPlace,
       bracketMatches: bracketMatches.map((m) => ({
         id: m.id,
         matchNumber: m.matchNumber,
@@ -549,6 +673,9 @@ export async function saveTournamentBracket(
   cacheManager.invalidate(["organizer", "tournament", tournamentId, "bracket"])
   cacheManager.invalidate(["organizer", "tournament", tournamentId, "schedule"])
   cacheManager.invalidate(["organizer", "tournament", tournamentId, "fixtures"])
+  cacheManager.invalidate(["organizer", "tournament", tournamentId, "matches"])
+  cacheManager.invalidate(["public", "scores"])
+  cacheManager.invalidate("public")
   return result
 }
 
@@ -576,6 +703,63 @@ export async function saveTournamentSchedule(
   )
   cacheManager.invalidate(["organizer", "tournament", tournamentId, "schedule"])
   cacheManager.invalidate(["organizer", "tournament", tournamentId, "fixtures"])
+  cacheManager.invalidate(["organizer", "tournament", tournamentId, "matches"])
+  cacheManager.invalidate(["public", "scores"])
+  cacheManager.invalidate("public")
+  return result
+}
+
+// ==========================================
+// 2B. GROUPS & AUTO-CALCULATED STANDINGS
+// ==========================================
+
+export async function fetchTournamentGroups(
+  tournamentId: string,
+  bypassCache = false,
+): Promise<TournamentGroupsApiResponse> {
+  return apiClient.get<TournamentGroupsApiResponse>(
+    `/organizer/tournaments/${tournamentId}/groups`,
+    {
+      cacheTier: "TIER_A",
+      cacheTags: ["organizer", "tournament", tournamentId, "groups"],
+      bypassCache,
+    },
+  )
+}
+
+export async function createTournamentGroup(
+  tournamentId: string,
+  payload: CreateTournamentGroupApiPayload,
+): Promise<TournamentGroupsApiResponse> {
+  const result = await apiClient.post<TournamentGroupsApiResponse>(
+    `/organizer/tournaments/${tournamentId}/groups`,
+    payload,
+  )
+  invalidateTournamentCaches(tournamentId)
+  return result
+}
+
+export async function updateTournamentGroup(
+  tournamentId: string,
+  groupId: string,
+  payload: UpdateTournamentGroupApiPayload,
+): Promise<TournamentGroupsApiResponse> {
+  const result = await apiClient.put<TournamentGroupsApiResponse>(
+    `/organizer/tournaments/${tournamentId}/groups/${groupId}`,
+    payload,
+  )
+  invalidateTournamentCaches(tournamentId)
+  return result
+}
+
+export async function deleteTournamentGroup(
+  tournamentId: string,
+  groupId: string,
+): Promise<{ success: boolean }> {
+  const result = await apiClient.delete<{ success: boolean }>(
+    `/organizer/tournaments/${tournamentId}/groups/${groupId}`,
+  )
+  invalidateTournamentCaches(tournamentId)
   return result
 }
 
@@ -750,8 +934,49 @@ export async function unenrollTeamFromTournament(
 }
 
 // ==========================================
-// 5. FIXTURES CONTROL
+// 5. FIXTURES CONTROL & MATCHES CRUD
 // ==========================================
+
+export async function fetchTournamentMatches(
+  tournamentId: string,
+  filters?: { matchType?: MatchType; groupId?: string },
+): Promise<TournamentMatchesListApiResponse> {
+  const params = new URLSearchParams()
+  if (filters?.matchType) params.set("match_type", filters.matchType)
+  if (filters?.groupId) params.set("group_id", filters.groupId)
+  const qs = params.toString()
+  return apiClient.get<TournamentMatchesListApiResponse>(
+    `/organizer/tournaments/${tournamentId}/matches${qs ? `?${qs}` : ""}`,
+    {
+      cacheTier: "TIER_A",
+      cacheTags: ["organizer", "tournament", tournamentId, "matches"],
+      bypassCache: true,
+    },
+  )
+}
+
+export async function createTournamentMatch(
+  tournamentId: string,
+  payload: CreateTournamentMatchApiPayload,
+): Promise<FixtureMatchApiItem> {
+  const result = await apiClient.post<FixtureMatchApiItem>(
+    `/organizer/tournaments/${tournamentId}/matches`,
+    payload,
+  )
+  invalidateTournamentCaches(tournamentId)
+  return result
+}
+
+export async function deleteTournamentMatch(
+  matchId: string,
+  tournamentId?: string,
+): Promise<{ success: boolean }> {
+  const result = await apiClient.delete<{ success: boolean }>(
+    `/organizer/matches/${matchId}`,
+  )
+  invalidateTournamentCaches(tournamentId)
+  return result
+}
 
 export async function fetchTournamentFixtures(
   tournamentId: string,
@@ -774,7 +999,7 @@ export async function updateFixtureMatch(
     `/organizer/matches/${matchId}`,
     payload,
   )
-  cacheManager.invalidate(["organizer", "tournament", result.tournamentId, "fixtures"])
+  invalidateTournamentCaches(result.tournamentId)
   return result
 }
 

@@ -7,7 +7,12 @@ import type {
 
 interface TournamentBracketBuilderProps {
   tournament: CommitteeTournament
-  onSaveSchema: (bracketSize: 4 | 8 | 16, bracketMatches: BracketMatchNode[]) => void
+  onSaveSchema: (
+    bracketSize: 4 | 8 | 16,
+    bracketMatches: BracketMatchNode[],
+    includeThirdPlace: boolean,
+  ) => void
+  onOpenManageTeams?: () => void
 }
 
 type SlotSide = "teamAId" | "teamBId"
@@ -57,6 +62,7 @@ function buildInitialMatches(
 export default function TournamentBracketBuilder({
   tournament,
   onSaveSchema,
+  onOpenManageTeams,
 }: TournamentBracketBuilderProps) {
   const assignedTeams: TournamentTeamSlot[] = useMemo(
     () => tournament.assignedTeams ?? [],
@@ -68,6 +74,9 @@ export default function TournamentBracketBuilder({
     (tournament.maxTeams <= 4 ? 4 : tournament.maxTeams <= 8 ? 8 : 16)
 
   const [bracketSize, setBracketSize] = useState<4 | 8 | 16>(defaultSize)
+  const [includeThirdPlace, setIncludeThirdPlace] = useState<boolean>(
+    Boolean(tournament.includeThirdPlace),
+  )
   const [matches, setMatches] = useState<BracketMatchNode[]>(() =>
     buildInitialMatches(defaultSize, tournament.bracketMatches),
   )
@@ -83,11 +92,18 @@ export default function TournamentBracketBuilder({
       tournament.bracketSize ??
       (tournament.maxTeams <= 4 ? 4 : tournament.maxTeams <= 8 ? 8 : 16)
     setBracketSize(nextSize)
+    setIncludeThirdPlace(Boolean(tournament.includeThirdPlace))
     setMatches(buildInitialMatches(nextSize, tournament.bracketMatches))
     setSelectedTeamId(null)
     setTeamSearch("")
     setSchemaSaved(false)
-  }, [tournament.id, tournament.bracketSize, tournament.maxTeams, tournament.bracketMatches])
+  }, [
+    tournament.id,
+    tournament.bracketSize,
+    tournament.includeThirdPlace,
+    tournament.maxTeams,
+    tournament.bracketMatches,
+  ])
 
   const teamMap = useMemo(() => {
     const map = new Map<string, TournamentTeamSlot>()
@@ -220,7 +236,7 @@ export default function TournamentBracketBuilder({
   }
 
   function handleSave() {
-    onSaveSchema(bracketSize, matches)
+    onSaveSchema(bracketSize, matches, includeThirdPlace)
     setSchemaSaved(true)
     setTimeout(() => setSchemaSaved(false), 3000)
   }
@@ -405,6 +421,20 @@ export default function TournamentBracketBuilder({
             ))}
           </div>
 
+          {/* Third Place Playoff Toggle */}
+          <label className="flex min-h-[38px] items-center gap-2 rounded-xl border border-[#1F1F24] bg-[#000000] px-3 py-1.5 font-mono text-[11px] text-white cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeThirdPlace}
+              onChange={(e) => {
+                setIncludeThirdPlace(e.target.checked)
+                setSchemaSaved(false)
+              }}
+              className="h-3.5 w-3.5 accent-[#A60E13] cursor-pointer"
+            />
+            <span>Include 3rd Place</span>
+          </label>
+
           {/* Auto-Assign Remaining Button */}
           <button
             type="button"
@@ -542,6 +572,20 @@ export default function TournamentBracketBuilder({
                       </div>
                     )
                   })}
+
+                  {round.prefix === "FINAL" && includeThirdPlace && (
+                    <div className="rounded-2xl border border-amber-500/40 bg-amber-950/15 p-3 space-y-2">
+                      <span className="font-mono text-[10px] font-bold uppercase text-amber-300 block">
+                        🥉 3rd Place Playoff
+                      </span>
+                      <div className="rounded-lg border border-[#1F1F24] bg-[#000000]/60 px-2.5 py-2 font-mono text-[10px] text-[#71717A]">
+                        Loser SF 1
+                      </div>
+                      <div className="rounded-lg border border-[#1F1F24] bg-[#000000]/60 px-2.5 py-2 font-mono text-[10px] text-[#71717A]">
+                        Loser SF 2
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -593,10 +637,21 @@ export default function TournamentBracketBuilder({
           {/* Teams List */}
           <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
             {filteredTeams.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#1F1F24] bg-[#000000] p-6 text-center">
+              <div className="rounded-2xl border border-dashed border-[#1F1F24] bg-[#000000] p-6 text-center space-y-3">
                 <p className="font-mono text-xs text-[#8E8E93]">
-                  No teams assigned to this tournament yet.
+                  {assignedTeams.length === 0
+                    ? "No approved teams enrolled in this tournament yet. Enroll teams in Manage Teams first."
+                    : "No teams match your search filter."}
                 </p>
+                {assignedTeams.length === 0 && onOpenManageTeams && (
+                  <button
+                    type="button"
+                    onClick={onOpenManageTeams}
+                    className="rounded-xl bg-[#A60E13] px-4 py-2 font-mono text-[11px] font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer"
+                  >
+                    Go to Manage Teams →
+                  </button>
+                )}
               </div>
             ) : (
               filteredTeams.map((team) => {

@@ -4,17 +4,21 @@ Thin FastAPI routes for landing page showcase and published tournament details.
 All endpoints strictly filter `is_published = TRUE AND deleted_at IS NULL`.
 """
 
-from fastapi import APIRouter, Depends, Request, status
+from typing import Optional
+from fastapi import APIRouter, Depends, Query, Request, status
 from Authentication.Security.rate_limit import extract_client_ip, rate_limiter
 from Public.Schemas.publicSchemas import (
     FeaturedTournamentSchema,
     LandingShowcaseResponse,
     MailingListSubscribeRequest,
     MailingListSubscribeResponse,
+    PublicMatchCenterResponse,
+    PublicMatchStatusFilter,
     PublicTournamentScheduleResponse,
 )
 from Public.Controllers.publicController import (
     get_landing_showcase,
+    get_public_match_center,
     get_public_tournament_detail,
     get_public_tournament_schedule,
     subscribe_mailing_list,
@@ -62,6 +66,24 @@ async def public_tournament_schedule(
     repo: PublicRepositoryInterface = Depends(get_public_repo),
 ):
     return get_public_tournament_schedule(tournament_id, repo)
+
+
+@router.get(
+    "/scores",
+    response_model=PublicMatchCenterResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get Public Match Center scores, standings, and knockout bracket",
+    description=(
+        "Returns matches across all published tournaments (or matches, standings, and knockout "
+        "bracket for a specific published `tournament_id`). Excludes cancelled matches and drafts."
+    ),
+)
+async def public_scores(
+    tournament_id: Optional[str] = Query(default=None),
+    match_status: Optional[PublicMatchStatusFilter] = Query(default=None, alias="status"),
+    repo: PublicRepositoryInterface = Depends(get_public_repo),
+):
+    return get_public_match_center(tournament_id, match_status, repo)
 
 
 @router.post(

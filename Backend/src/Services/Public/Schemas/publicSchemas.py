@@ -145,6 +145,112 @@ class PublicTournamentScheduleResponse(BaseModel):
     rounds: List[PublicScheduleRoundSchema] = Field(default_factory=list)
 
 
+PublicMatchStatusFilter = Literal["ongoing", "upcoming", "past"]
+
+
+class PublicScoresTournamentOption(BaseModel):
+    id: str
+    title: str
+    sport: str
+    statusCategory: PublicTournamentStatus
+    hasGroups: bool = False
+    hasKnockout: bool = False
+
+
+class PublicScoresTournamentSummary(BaseModel):
+    id: str
+    title: str
+    sport: str
+    statusCategory: PublicTournamentStatus
+    venue: Optional[str] = None
+    startDate: Optional[str] = None
+    endDate: Optional[str] = None
+    pointsWin: int = 3
+    pointsDraw: int = 1
+    pointsLoss: int = 0
+    champion: Optional[PublicScheduleTeamSchema] = None
+
+
+class PublicMatchCenterMatchSchema(BaseModel):
+    matchId: str
+    tournamentId: str
+    tournamentTitle: str
+    sport: str
+    matchType: Literal["group", "knockout"] = "knockout"
+    groupId: Optional[str] = None
+    groupName: Optional[str] = None
+    stage: str
+    label: str
+    roundNumber: Optional[int] = None
+    matchNumber: Optional[int] = None
+    bracketSlot: Optional[int] = None
+    isThirdPlace: bool = False
+    status: PublicMatchStatusFilter
+    rawStatus: Literal["scheduled", "live", "halftime", "completed", "postponed"] = "scheduled"
+    note: Optional[str] = None
+    date: Optional[str] = None
+    startTime: Optional[str] = None
+    endTime: Optional[str] = None
+    scheduledTime: Optional[str] = None
+    venue: Optional[str] = None
+    teamA: Optional[PublicScheduleTeamSchema] = None
+    teamB: Optional[PublicScheduleTeamSchema] = None
+    placeholderA: str = "TBD"
+    placeholderB: str = "TBD"
+    scoreA: int = 0
+    scoreB: int = 0
+    penaltyScoreA: Optional[int] = None
+    penaltyScoreB: Optional[int] = None
+    winnerSlot: Optional[Literal["teamA", "teamB"]] = None
+    nextMatchId: Optional[str] = None
+    nextMatchSlot: Optional[Literal["TEAM_A", "TEAM_B"]] = None
+
+
+class PublicStandingRowSchema(BaseModel):
+    rank: int
+    teamId: str
+    teamName: str
+    university: str
+    code: str
+    color: str = "#A60E13"
+    played: int = 0
+    won: int = 0
+    drawn: int = 0
+    lost: int = 0
+    scored: int = 0
+    conceded: int = 0
+    diff: int = 0
+    points: int = 0
+
+
+class PublicGroupStandingTableSchema(BaseModel):
+    groupId: str
+    groupName: str
+    sortOrder: int = 0
+    rows: List[PublicStandingRowSchema] = Field(default_factory=list)
+
+
+class PublicKnockoutRoundSchema(BaseModel):
+    roundNumber: int
+    title: str
+    matches: List[PublicMatchCenterMatchSchema] = Field(default_factory=list)
+
+
+class PublicKnockoutBracketSchema(BaseModel):
+    rounds: List[PublicKnockoutRoundSchema] = Field(default_factory=list)
+    thirdPlaceMatch: Optional[PublicMatchCenterMatchSchema] = None
+    champion: Optional[PublicScheduleTeamSchema] = None
+
+
+class PublicMatchCenterResponse(BaseModel):
+    tournaments: List[PublicScoresTournamentOption] = Field(default_factory=list)
+    selectedTournament: Optional[PublicScoresTournamentSummary] = None
+    matches: List[PublicMatchCenterMatchSchema] = Field(default_factory=list)
+    standings: List[PublicGroupStandingTableSchema] = Field(default_factory=list)
+    bracket: Optional[PublicKnockoutBracketSchema] = None
+    hasOngoingMatches: bool = False
+
+
 class MailingListSubscribeRequest(BaseModel):
     email: EmailStr = Field(..., description="Subscriber email address")
     source: Optional[str] = Field(

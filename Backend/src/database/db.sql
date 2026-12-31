@@ -267,19 +267,25 @@ CREATE TABLE tournaments (
     show_fan_tickets BOOLEAN NOT NULL DEFAULT FALSE,
     show_ticket_capacity BOOLEAN NOT NULL DEFAULT FALSE,
     fan_ticket_modalities TEXT NULL,
+    points_win INT NOT NULL DEFAULT 3,
+    points_draw INT NOT NULL DEFAULT 1,
+    points_loss INT NOT NULL DEFAULT 0,
     is_published BOOLEAN NOT NULL DEFAULT FALSE,
     is_featured BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete protects paid enrollments and fan tickets
     CONSTRAINT chk_tournament_dates CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date),
-    CONSTRAINT chk_tournaments_featured_requires_published CHECK (NOT is_featured OR is_published)
+    CONSTRAINT chk_tournaments_featured_requires_published CHECK (NOT is_featured OR is_published),
+    CONSTRAINT chk_tournaments_scoring_points_non_negative CHECK (points_win >= 0 AND points_draw >= 0 AND points_loss >= 0)
 );
 
 CREATE TABLE tournament_groups (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tournament_id UUID NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
     name VARCHAR(100) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_tournament_group_name UNIQUE (tournament_id, name)
 );
 
@@ -291,9 +297,12 @@ CREATE TABLE group_standings (
     wins INT NOT NULL DEFAULT 0 CHECK (wins >= 0),
     draws INT NOT NULL DEFAULT 0 CHECK (draws >= 0),
     losses INT NOT NULL DEFAULT 0 CHECK (losses >= 0),
+    goals_for INT NOT NULL DEFAULT 0,
+    goals_against INT NOT NULL DEFAULT 0,
     points INT NOT NULL DEFAULT 0,
     goal_difference INT NOT NULL DEFAULT 0,
-    CONSTRAINT uq_group_standing_team UNIQUE (group_id, team_id)
+    CONSTRAINT uq_group_standing_team UNIQUE (group_id, team_id),
+    CONSTRAINT chk_group_standings_goals_non_negative CHECK (goals_for >= 0 AND goals_against >= 0)
 );
 
 CREATE TABLE tournament_sponsors (
@@ -436,12 +445,16 @@ CREATE TABLE tournament_rosters (
 CREATE TABLE matches (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tournament_id UUID NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    group_id UUID NULL REFERENCES tournament_groups(id) ON DELETE CASCADE,
+    match_type VARCHAR(16) NOT NULL DEFAULT 'KNOCKOUT',
     pitch_id UUID REFERENCES pitches(id) ON DELETE RESTRICT,
     venue_text VARCHAR(255), -- Free-text match venue / pitch (Staff Studio Organization)
     stage VARCHAR(100) NOT NULL,
     label VARCHAR(30), -- Display label e.g. 'R16 1', 'QF 1', 'SF 1', 'FINAL'
     round_number SMALLINT CHECK (round_number IS NULL OR round_number > 0),
     match_number SMALLINT CHECK (match_number IS NULL OR match_number > 0),
+    bracket_slot INT NULL,
+    is_third_place BOOLEAN NOT NULL DEFAULT FALSE,
     status match_status NOT NULL DEFAULT 'SCHEDULED',
     status_note TEXT,
     period VARCHAR(50),
@@ -466,6 +479,12 @@ CREATE TABLE matches (
     scheduled_end_time TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_matches_match_type CHECK (match_type IN ('GROUP', 'KNOCKOUT')),
+    CONSTRAINT chk_matches_group_type CHECK (
+        (match_type = 'GROUP' AND group_id IS NOT NULL AND is_third_place = FALSE)
+        OR (match_type = 'KNOCKOUT' AND group_id IS NULL)
+    ),
+    CONSTRAINT chk_matches_bracket_slot_positive CHECK (bracket_slot IS NULL OR bracket_slot > 0),
     CONSTRAINT chk_distinct_teams CHECK (
         team_a_id IS NULL OR team_b_id IS NULL OR team_a_id <> team_b_id
     ),
@@ -659,10 +678,20 @@ CREATE INDEX idx_payments_status_submitted ON payments (status, submitted_at DES
 CREATE INDEX idx_tournament_rosters_tournament_team_id ON tournament_rosters (tournament_team_id);
 CREATE INDEX idx_tournament_rosters_user_id ON tournament_rosters (user_id);
 
--- Matches & Events
+-- Matches, Groups & Events
+CREATE INDEX idx_tournament_groups_tournament_sort ON tournament_groups (tournament_id, sort_order, name);
+CREATE INDEX idx_group_standings_group_rank ON group_standings (group_id, points DESC, goal_difference DESC, goals_for DESC);
 CREATE UNIQUE INDEX uq_match_bracket_position
     ON matches (tournament_id, round_number, match_number)
-    WHERE round_number IS NOT NULL AND match_number IS NOT NULL;
+    WHERE match_type = 'KNOCKOUT'
+      AND is_third_place = FALSE
+      AND round_number IS NOT NULL
+      AND match_number IS NOT NULL;
+CREATE UNIQUE INDEX uq_match_third_place
+    ON matches (tournament_id)
+    WHERE match_type = 'KNOCKOUT' AND is_third_place = TRUE;
+CREATE INDEX idx_matches_group_id ON matches (group_id, scheduled_time ASC NULLS LAST, id) WHERE group_id IS NOT NULL;
+CREATE INDEX idx_matches_public_scores ON matches (tournament_id, status, scheduled_time ASC NULLS LAST);
 CREATE INDEX idx_matches_tournament_bracket ON matches (tournament_id, round_number, match_number);
 CREATE INDEX idx_matches_pitch_schedule ON matches (pitch_id, scheduled_time) WHERE scheduled_time IS NOT NULL;
 CREATE INDEX idx_matches_next_match_id ON matches (next_match_id) WHERE next_match_id IS NOT NULL;
@@ -1346,6 +1375,159 @@ BEGIN
         'tournament_id', v_updated.id,
         'is_published', v_updated.is_published,
         'is_featured', v_updated.is_featured
+    );
+END;
+$$;
+
+-- ==========================================
+-- 16. ATOMIC GROUP STANDINGS RECALCULATION RPC FUNCTIONS
+-- ==========================================
+
+CREATE OR REPLACE FUNCTION rpc_recalculate_group_standings(
+    p_group_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_group RECORD;
+    v_teams_updated INT := 0;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('fnctn_group_standings:' || p_group_id::text));
+
+    SELECT
+        g.id AS group_id,
+        g.tournament_id,
+        t.points_win,
+        t.points_draw,
+        t.points_loss
+    INTO v_group
+    FROM tournament_groups g
+    JOIN tournaments t ON t.id = g.tournament_id
+    WHERE g.id = p_group_id
+      AND t.deleted_at IS NULL
+    FOR SHARE OF t;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    UPDATE group_standings
+    SET matches_played = 0,
+        wins = 0,
+        draws = 0,
+        losses = 0,
+        goals_for = 0,
+        goals_against = 0,
+        goal_difference = 0,
+        points = 0
+    WHERE group_id = p_group_id;
+
+    GET DIAGNOSTICS v_teams_updated = ROW_COUNT;
+
+    WITH match_legs AS (
+        SELECT
+            m.team_a_id AS team_id,
+            m.score_team_a AS gf,
+            m.score_team_b AS ga
+        FROM matches m
+        WHERE m.group_id = p_group_id
+          AND m.match_type = 'GROUP'
+          AND m.status = 'COMPLETED'
+          AND m.team_a_id IS NOT NULL
+          AND m.team_b_id IS NOT NULL
+          AND m.score_team_a IS NOT NULL
+          AND m.score_team_b IS NOT NULL
+
+        UNION ALL
+
+        SELECT
+            m.team_b_id AS team_id,
+            m.score_team_b AS gf,
+            m.score_team_a AS ga
+        FROM matches m
+        WHERE m.group_id = p_group_id
+          AND m.match_type = 'GROUP'
+          AND m.status = 'COMPLETED'
+          AND m.team_a_id IS NOT NULL
+          AND m.team_b_id IS NOT NULL
+          AND m.score_team_a IS NOT NULL
+          AND m.score_team_b IS NOT NULL
+    ),
+    aggregated AS (
+        SELECT
+            team_id,
+            COUNT(*)::INT AS played,
+            SUM(CASE WHEN gf > ga THEN 1 ELSE 0 END)::INT AS won,
+            SUM(CASE WHEN gf = ga THEN 1 ELSE 0 END)::INT AS drawn,
+            SUM(CASE WHEN gf < ga THEN 1 ELSE 0 END)::INT AS lost,
+            SUM(gf)::INT AS scored,
+            SUM(ga)::INT AS conceded
+        FROM match_legs
+        GROUP BY team_id
+    )
+    UPDATE group_standings gs
+    SET matches_played = agg.played,
+        wins = agg.won,
+        draws = agg.drawn,
+        losses = agg.lost,
+        goals_for = agg.scored,
+        goals_against = agg.conceded,
+        goal_difference = agg.scored - agg.conceded,
+        points = (agg.won * v_group.points_win)
+               + (agg.drawn * v_group.points_draw)
+               + (agg.lost * v_group.points_loss)
+    FROM aggregated agg
+    WHERE gs.group_id = p_group_id
+      AND gs.team_id = agg.team_id;
+
+    RETURN jsonb_build_object(
+        'status', 'ok',
+        'group_id', p_group_id,
+        'tournament_id', v_group.tournament_id,
+        'teams_count', v_teams_updated
+    );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION rpc_recalculate_tournament_standings(
+    p_tournament_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_exists BOOLEAN;
+    v_grp RECORD;
+    v_groups_count INT := 0;
+BEGIN
+    SELECT EXISTS (
+        SELECT 1
+        FROM tournaments
+        WHERE id = p_tournament_id
+          AND deleted_at IS NULL
+    ) INTO v_exists;
+
+    IF NOT v_exists THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    FOR v_grp IN
+        SELECT id
+        FROM tournament_groups
+        WHERE tournament_id = p_tournament_id
+        ORDER BY sort_order, name
+    LOOP
+        PERFORM rpc_recalculate_group_standings(v_grp.id);
+        v_groups_count := v_groups_count + 1;
+    END LOOP;
+
+    RETURN jsonb_build_object(
+        'status', 'ok',
+        'tournament_id', p_tournament_id,
+        'groups_recalculated', v_groups_count
     );
 END;
 $$;

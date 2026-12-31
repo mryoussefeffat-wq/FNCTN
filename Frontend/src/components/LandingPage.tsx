@@ -18,6 +18,7 @@ interface LandingPageProps {
   onEnterApp: () => void
   onSignUpAthlete: () => void
   onFollowScore?: (tournamentId: string) => void
+  onOpenScores?: () => void
   onOpenFanHub?: (tournamentId?: string, matchId?: string) => void
   onOpenOrganizerPortal?: () => void
   onOpenUniversityPortal?: () => void
@@ -27,6 +28,7 @@ export default function LandingPage({
   onEnterApp,
   onSignUpAthlete,
   onFollowScore,
+  onOpenScores,
   onOpenFanHub,
   onOpenOrganizerPortal,
   onOpenUniversityPortal,
@@ -105,6 +107,15 @@ export default function LandingPage({
             >
               Upcoming Events &amp; Fan Zone
             </button>
+            {onOpenScores && (
+              <button
+                type="button"
+                onClick={onOpenScores}
+                className="text-sm font-semibold text-white transition hover:text-[#A60E13] cursor-pointer"
+              >
+                Scores
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleNavClick("who-are-we")}
@@ -210,6 +221,18 @@ export default function LandingPage({
               >
                 Upcoming Events &amp; Fan Zone
               </button>
+              {onOpenScores && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    onOpenScores()
+                  }}
+                  className="flex min-h-[44px] items-center text-left text-base font-semibold text-white hover:text-[#A60E13] cursor-pointer"
+                >
+                  Scores
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleNavClick("who-are-we")}
@@ -342,10 +365,16 @@ export default function LandingPage({
 
                 <button
                   type="button"
-                  onClick={() => onOpenFanHub ? onOpenFanHub() : handleNavClick("events")}
+                  onClick={() =>
+                    onOpenFanHub
+                      ? onOpenFanHub()
+                      : onOpenScores
+                        ? onOpenScores()
+                        : handleNavClick("events")
+                  }
                   className="flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-[#1F1F24] bg-[#0A0A0A]/90 px-6 py-3.5 font-mono text-xs font-bold uppercase tracking-widest text-white backdrop-blur-md transition hover:border-[#A60E13] hover:text-[#A60E13] cursor-pointer active:scale-95"
                 >
-                  <span>{onOpenFanHub ? "Follow Live Matches (Fan Hub)" : "Explore Tournament Schedule"}</span>
+                  <span>{onOpenFanHub ? "Follow Live Matches (Fan Hub)" : "Follow Scores & Standings"}</span>
                   {onOpenFanHub && <span className="h-1.5 w-1.5 rounded-full bg-[#A60E13] animate-ping" />}
                 </button>
               </div>
@@ -551,19 +580,30 @@ export default function LandingPage({
                     </div>
                   )}
 
-                  {/* Action CTA */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenFanHub
-                        ? onOpenFanHub(featuredTournament.id)
-                        : openTournamentHub(featuredTournament)
-                    }
-                    className="mt-3.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#A60E13] py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
-                  >
-                    <span>{onOpenFanHub ? "Explore Tournament Hub" : "View Tournament Details"}</span>
-                    <span>→</span>
-                  </button>
+                  {/* Action CTAs */}
+                  <div className="mt-3.5 flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenFanHub
+                          ? onOpenFanHub(featuredTournament.id)
+                          : openTournamentHub(featuredTournament)
+                      }
+                      className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#A60E13] px-4 py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
+                    >
+                      <span>{onOpenFanHub ? "Explore Tournament Hub" : "View Tournament Details"}</span>
+                      <span>→</span>
+                    </button>
+                    {onFollowScore && (
+                      <button
+                        type="button"
+                        onClick={() => onFollowScore(featuredTournament.id)}
+                        className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#1F1F24] bg-[#000000] px-4 py-3 font-mono text-xs font-bold uppercase tracking-wider text-white transition hover:border-[#A60E13] hover:text-[#A60E13] active:scale-95 cursor-pointer"
+                      >
+                        <span>Follow Score</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -665,6 +705,7 @@ export default function LandingPage({
                   key={evt.id}
                   event={evt}
                   onSelect={openTournamentHub}
+                  onFollowScore={onFollowScore}
                 />
               ))
             ) : tournaments.length === 0 ? (
@@ -962,6 +1003,15 @@ export default function LandingPage({
               >
                 Events &amp; Fan Zone
               </button>
+              {onOpenScores && (
+                <button
+                  type="button"
+                  onClick={onOpenScores}
+                  className="hover:text-white cursor-pointer min-h-[40px] flex items-center"
+                >
+                  Scores
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleNavClick("who-are-we")}

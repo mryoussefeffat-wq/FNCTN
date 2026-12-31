@@ -148,6 +148,111 @@ export interface PublicTournamentScheduleResponse {
   rounds: PublicScheduleRound[]
 }
 
+export type PublicMatchStatusBucket = "ongoing" | "upcoming" | "past"
+
+export interface PublicScoresTournamentOption {
+  id: string
+  title: string
+  sport: string
+  statusCategory: "live" | "upcoming" | "past"
+  hasGroups: boolean
+  hasKnockout: boolean
+}
+
+export interface PublicScoresTournamentSummary {
+  id: string
+  title: string
+  sport: string
+  statusCategory: "live" | "upcoming" | "past"
+  venue: string | null
+  startDate: string | null
+  endDate: string | null
+  pointsWin: number
+  pointsDraw: number
+  pointsLoss: number
+  champion: PublicScheduleTeam | null
+}
+
+export interface PublicMatchCenterMatch {
+  matchId: string
+  tournamentId: string
+  tournamentTitle: string
+  sport: string
+  matchType: "group" | "knockout"
+  groupId: string | null
+  groupName: string | null
+  stage: string
+  label: string
+  roundNumber: number | null
+  matchNumber: number | null
+  bracketSlot: number | null
+  isThirdPlace: boolean
+  status: PublicMatchStatusBucket
+  rawStatus: "scheduled" | "live" | "halftime" | "completed" | "postponed"
+  note: string | null
+  date: string | null
+  startTime: string | null
+  endTime: string | null
+  scheduledTime: string | null
+  venue: string | null
+  teamA: PublicScheduleTeam | null
+  teamB: PublicScheduleTeam | null
+  placeholderA: string
+  placeholderB: string
+  scoreA: number
+  scoreB: number
+  penaltyScoreA: number | null
+  penaltyScoreB: number | null
+  winnerSlot: "teamA" | "teamB" | null
+  nextMatchId: string | null
+  nextMatchSlot: "TEAM_A" | "TEAM_B" | null
+}
+
+export interface PublicStandingRow {
+  rank: number
+  teamId: string
+  teamName: string
+  university: string
+  code: string
+  color: string
+  played: number
+  won: number
+  drawn: number
+  lost: number
+  scored: number
+  conceded: number
+  diff: number
+  points: number
+}
+
+export interface PublicGroupStandingTable {
+  groupId: string
+  groupName: string
+  sortOrder: number
+  rows: PublicStandingRow[]
+}
+
+export interface PublicKnockoutRound {
+  roundNumber: number
+  title: string
+  matches: PublicMatchCenterMatch[]
+}
+
+export interface PublicKnockoutBracket {
+  rounds: PublicKnockoutRound[]
+  thirdPlaceMatch: PublicMatchCenterMatch | null
+  champion: PublicScheduleTeam | null
+}
+
+export interface PublicMatchCenterResponse {
+  tournaments: PublicScoresTournamentOption[]
+  selectedTournament: PublicScoresTournamentSummary | null
+  matches: PublicMatchCenterMatch[]
+  standings: PublicGroupStandingTable[]
+  bracket: PublicKnockoutBracket | null
+  hasOngoingMatches: boolean
+}
+
 export interface MailingListSubscribeRequest {
   email: string
   source?: string

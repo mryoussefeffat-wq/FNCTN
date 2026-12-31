@@ -9,7 +9,8 @@ TournamentStatusEnum = Literal["live", "upcoming", "completed"]
 TicketTierStatusEnum = Literal["AVAILABLE", "LIMITED", "SOLD_OUT"]
 RollCallStatusEnum = Literal["present", "no_show", "unmarked"]
 PaymentReviewStatusEnum = Literal["paid", "pending", "rejected"]
-FixtureMatchStatusEnum = Literal["scheduled", "completed", "postponed", "cancelled"]
+FixtureMatchStatusEnum = Literal["scheduled", "live", "completed", "postponed", "cancelled"]
+MatchTypeEnum = Literal["group", "knockout"]
 BracketSizeEnum = Literal[4, 8, 16]
 MatchPeriodEnum = Literal[
     "Pre-Match Roll Call",
@@ -94,6 +95,9 @@ class OrganizerTournamentSummary(BaseModel):
     showTicketCapacity: bool = False
     fanTicketModalities: Optional[str] = None
     fanTickets: List[FanTicketTierSchema] = Field(default_factory=list)
+    pointsWin: int = 3
+    pointsDraw: int = 1
+    pointsLoss: int = 0
     collectedFeesEgp: int
     totalExpectedFeesEgp: int
     pendingVerificationsCount: int
@@ -140,6 +144,9 @@ class CreateTournamentPayload(BaseModel):
     showTicketCapacity: bool = False
     fanTicketModalities: Optional[str] = None
     fanTickets: List[FanTicketTierInput] = Field(default_factory=list)
+    pointsWin: int = Field(default=3, ge=0)
+    pointsDraw: int = Field(default=1, ge=0)
+    pointsLoss: int = Field(default=0, ge=0)
     paymentInstructions: Optional[str] = ""
     rulesSummary: Optional[str] = ""
     bracketSize: Optional[BracketSizeEnum] = None
@@ -184,6 +191,9 @@ class TournamentSetupData(BaseModel):
     showTicketCapacity: bool = False
     fanTicketModalities: Optional[str] = None
     fanTickets: List[FanTicketTierSchema] = Field(default_factory=list)
+    pointsWin: int = 3
+    pointsDraw: int = 1
+    pointsLoss: int = 0
     paymentInstructions: str = ""
     bracketSize: BracketSizeEnum = 8
     rules: TournamentRulesSchema
@@ -211,6 +221,9 @@ class UpdateTournamentSetupPayload(BaseModel):
     showTicketCapacity: Optional[bool] = None
     fanTicketModalities: Optional[str] = None
     fanTickets: Optional[List[FanTicketTierInput]] = None
+    pointsWin: Optional[int] = Field(default=None, ge=0)
+    pointsDraw: Optional[int] = Field(default=None, ge=0)
+    pointsLoss: Optional[int] = Field(default=None, ge=0)
     paymentInstructions: Optional[str] = None
     rulesSummary: Optional[str] = None
     rules: Optional[TournamentRulesSchema] = None
@@ -279,12 +292,14 @@ class BracketMatchSlotSchema(BaseModel):
 class TournamentBracketResponse(BaseModel):
     tournamentId: str
     bracketSize: BracketSizeEnum
+    includeThirdPlace: bool = False
     assignedTeams: List[TournamentTeamSlotSchema] = Field(default_factory=list)
     bracketMatches: List[BracketMatchSlotSchema] = Field(default_factory=list)
 
 
 class SaveTournamentBracketPayload(BaseModel):
     bracketSize: BracketSizeEnum
+    includeThirdPlace: bool = False
     bracketMatches: List[BracketMatchSlotSchema] = Field(default_factory=list)
 
 
@@ -396,12 +411,72 @@ class EnrollTeamPayload(BaseModel):
 
 
 # ==========================================
-# FIXTURES CONTROL (BRACKET RESULTS & ACTIONS)
+# GROUPS & AUTO-CALCULATED STANDINGS
+# ==========================================
+class OrganizerStandingRowSchema(BaseModel):
+    rank: int
+    teamId: str
+    teamName: str
+    university: str
+    code: str
+    color: str = "#A60E13"
+    played: int = 0
+    won: int = 0
+    drawn: int = 0
+    lost: int = 0
+    scored: int = 0
+    conceded: int = 0
+    diff: int = 0
+    points: int = 0
+
+
+class OrganizerGroupSchema(BaseModel):
+    id: str
+    name: str
+    sortOrder: int = 0
+    teamIds: List[str] = Field(default_factory=list)
+    standings: List[OrganizerStandingRowSchema] = Field(default_factory=list)
+
+
+class ApprovedTeamAssignmentSchema(TournamentTeamSlotSchema):
+    groupId: Optional[str] = None
+    groupName: Optional[str] = None
+
+
+class TournamentGroupsResponse(BaseModel):
+    tournamentId: str
+    tournamentTitle: str
+    pointsWin: int = 3
+    pointsDraw: int = 1
+    pointsLoss: int = 0
+    approvedTeams: List[ApprovedTeamAssignmentSchema] = Field(default_factory=list)
+    groups: List[OrganizerGroupSchema] = Field(default_factory=list)
+
+
+class CreateTournamentGroupPayload(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    sortOrder: Optional[int] = Field(default=None, ge=0)
+    teamIds: List[str] = Field(default_factory=list)
+
+
+class UpdateTournamentGroupPayload(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    sortOrder: Optional[int] = Field(default=None, ge=0)
+    teamIds: Optional[List[str]] = None
+
+
+# ==========================================
+# FIXTURES CONTROL (GROUP & KNOCKOUT MATCHES)
 # ==========================================
 class FixtureMatchSchema(BaseModel):
     matchId: str
-    roundNumber: int
-    matchNumber: int
+    matchType: MatchTypeEnum = "knockout"
+    groupId: Optional[str] = None
+    groupName: Optional[str] = None
+    roundNumber: int = 1
+    matchNumber: int = 1
+    bracketSlot: Optional[int] = None
+    isThirdPlace: bool = False
     stage: str
     label: str
     teamA: Optional[TournamentTeamSlotSchema] = None
@@ -410,6 +485,8 @@ class FixtureMatchSchema(BaseModel):
     placeholderB: str = "TBD"
     scoreA: int = 0
     scoreB: int = 0
+    penaltyScoreA: Optional[int] = None
+    penaltyScoreB: Optional[int] = None
     winnerSlot: Optional[Literal["teamA", "teamB"]] = None
     winnerTeamId: Optional[str] = None
     status: FixtureMatchStatusEnum = "scheduled"
@@ -432,15 +509,57 @@ class TournamentFixturesResponse(BaseModel):
     sport: str
     bracketSize: BracketSizeEnum
     champion: Optional[TournamentTeamSlotSchema] = None
+    thirdPlaceMatch: Optional[FixtureMatchSchema] = None
     rounds: List[FixtureRoundSchema] = Field(default_factory=list)
+    updatedMatch: Optional[FixtureMatchSchema] = None
+
+
+class TournamentMatchesListResponse(BaseModel):
+    tournamentId: str
+    tournamentTitle: str
+    sport: str
+    pointsWin: int = 3
+    pointsDraw: int = 1
+    pointsLoss: int = 0
+    approvedTeams: List[ApprovedTeamAssignmentSchema] = Field(default_factory=list)
+    groups: List[OrganizerGroupSchema] = Field(default_factory=list)
+    matches: List[FixtureMatchSchema] = Field(default_factory=list)
+
+
+class CreateTournamentMatchPayload(BaseModel):
+    matchType: MatchTypeEnum = "group"
+    groupId: Optional[str] = None
+    stage: Optional[str] = Field(default=None, max_length=100)
+    label: Optional[str] = Field(default=None, max_length=30)
+    roundNumber: Optional[int] = Field(default=None, ge=1)
+    bracketSlot: Optional[int] = Field(default=None, ge=1)
+    isThirdPlace: bool = False
+    teamAId: Optional[str] = None
+    teamBId: Optional[str] = None
+    placeholderA: Optional[str] = None
+    placeholderB: Optional[str] = None
+    date: Optional[str] = None
+    startTime: Optional[str] = None
+    endTime: Optional[str] = None
+    venue: Optional[str] = None
+    note: Optional[str] = None
 
 
 class UpdateFixtureMatchPayload(BaseModel):
-    scoreA: int = Field(default=0, ge=0)
-    scoreB: int = Field(default=0, ge=0)
+    scoreA: Optional[int] = Field(default=None, ge=0)
+    scoreB: Optional[int] = Field(default=None, ge=0)
+    penaltyScoreA: Optional[int] = Field(default=None, ge=0)
+    penaltyScoreB: Optional[int] = Field(default=None, ge=0)
     status: FixtureMatchStatusEnum = "scheduled"
     winnerSlot: Optional[Literal["teamA", "teamB"]] = None
+    winnerTeamId: Optional[str] = None
     note: Optional[str] = None
+    teamAId: Optional[str] = None
+    teamBId: Optional[str] = None
+    date: Optional[str] = None
+    startTime: Optional[str] = None
+    endTime: Optional[str] = None
+    venue: Optional[str] = None
 
 
 # ==========================================

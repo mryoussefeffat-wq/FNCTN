@@ -8,6 +8,7 @@ from Public.Schemas.publicSchemas import (
     LandingShowcaseResponse,
     MailingListSubscribeRequest,
     MailingListSubscribeResponse,
+    PublicMatchCenterResponse,
     PublicTournamentScheduleResponse,
 )
 
@@ -81,6 +82,23 @@ def get_public_tournament_schedule(
             detail="Tournament schedule not found",
         )
     return PublicTournamentScheduleResponse(**data)
+
+
+def get_public_match_center(
+    tournament_id: Optional[str],
+    status_filter: Optional[str],
+    repo: PublicRepositoryInterface,
+) -> PublicMatchCenterResponse:
+    data = repo.get_public_match_center(
+        tournament_id=tournament_id,
+        status_filter=status_filter,
+    )
+    if data is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tournament not found",
+        )
+    return PublicMatchCenterResponse(**data)
 
 
 def subscribe_mailing_list(
