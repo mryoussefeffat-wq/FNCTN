@@ -4,13 +4,28 @@
  */
 
 export type TournamentStatus = "live" | "upcoming" | "completed"
+export type TicketTierStatus = "AVAILABLE" | "LIMITED" | "SOLD_OUT"
+
+export interface OrganizerFanTicketTier {
+  id: string | null
+  clientKey?: string
+  tier: string
+  priceEgp: number
+  description?: string | null
+  totalCapacity: number | null
+  soldCount: number
+  status: TicketTierStatus
+  sortOrder: number
+}
 
 export interface OrganizerSponsor {
   id: string
   name: string
+  badge?: string | null
   tier: "Title" | "Presenting" | "Official Partner" | "Supporter"
   logoUrl: string
-  tagline?: string
+  tagline?: string | null
+  description?: string | null
 }
 
 export interface OrganizerFanService {
@@ -42,7 +57,7 @@ export interface UniversityPlayerCandidate {
   name: string
   university: string
   faculty: string
-  sport: "Football" | "Basketball" | "Padel" | "Track & Field"
+  sport: string
   position: string
   jerseyNumber: number
   studentAcademicId: string
@@ -55,7 +70,7 @@ export interface OrganizerManagedTeam {
   name: string
   code: string
   university: string
-  sport: "Football" | "Basketball" | "Padel" | "Track & Field"
+  sport: string
   color: string
   createdAt: string
   captainPlayerId?: string
@@ -94,16 +109,26 @@ export interface FixtureMatchResult {
 export interface CommitteeTournament {
   id: string
   title: string
-  sport: "Football" | "Basketball" | "Padel" | "Track & Field"
+  sport: string
   universityLeague: string
   status: TournamentStatus
-  startDate: string
-  endDate: string
+  startDate: string | null
+  endDate: string | null
   venue: string
   pitchName: string
+  city?: string | null
+  coverImageUrl?: string | null
+  isPublished: boolean
+  isFeatured: boolean
   maxTeams: number
   enrolledTeamsCount: number
   entryFeeEgp: number
+  prizePoolEgp?: number | null
+  showPrizePool?: boolean
+  showFanTickets?: boolean
+  showTicketCapacity?: boolean
+  fanTicketModalities?: string | null
+  fanTickets?: OrganizerFanTicketTier[]
   paymentInstructions: string
   rules: TournamentRules
   fanServices: OrganizerFanService[]

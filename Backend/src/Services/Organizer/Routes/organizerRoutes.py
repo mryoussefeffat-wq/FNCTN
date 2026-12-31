@@ -7,6 +7,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, status
 from Organizer.Controllers.organizerController import (
     add_team_players,
+    clear_featured_tournament,
     create_team,
     create_tournament,
     delete_team,
@@ -31,7 +32,9 @@ from Organizer.Controllers.organizerController import (
     review_player_card,
     save_bracket,
     save_schedule,
+    set_featured_tournament,
     set_team_captain,
+    set_tournament_visibility,
     unenroll_team,
     update_fixture_match,
     update_match_clock,
@@ -71,9 +74,12 @@ from Organizer.Schemas.organizerSchemas import (
     TournamentBracketResponse,
     TournamentDropdownItem,
     TournamentEnrollmentsResponse,
+    TournamentFeaturedResponse,
     TournamentFixturesResponse,
     TournamentScheduleResponse,
     TournamentSetupData,
+    TournamentVisibilityPayload,
+    TournamentVisibilityResponse,
     UniversityPlayersResponse,
     UpdateFixtureMatchPayload,
     UpdateTournamentSetupPayload,
@@ -165,6 +171,48 @@ async def update_tournament_setup_endpoint(
     repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
 ):
     return update_setup(tournament_id, payload, repo)
+
+
+@router.patch(
+    "/tournaments/{tournament_id}/visibility",
+    response_model=TournamentVisibilityResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Publish or unpublish a tournament on the public website",
+)
+async def set_tournament_visibility_endpoint(
+    tournament_id: str,
+    payload: TournamentVisibilityPayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return set_tournament_visibility(tournament_id, payload, repo)
+
+
+@router.put(
+    "/tournaments/{tournament_id}/featured",
+    response_model=TournamentFeaturedResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Set a published tournament as the main featured showcase on the public website",
+)
+async def set_featured_tournament_endpoint(
+    tournament_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return set_featured_tournament(tournament_id, repo)
+
+
+@router.delete(
+    "/tournaments/featured",
+    response_model=TournamentFeaturedResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Clear the currently featured website tournament",
+)
+async def clear_featured_tournament_endpoint(
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return clear_featured_tournament(repo)
 
 
 @router.delete(

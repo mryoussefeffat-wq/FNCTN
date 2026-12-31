@@ -1,86 +1,64 @@
 /**
  * Public & Showcase API Service
- * Endpoint: /api/public/landing (Tier C - 10 min cache)
+ * Endpoints:
+ * - GET /api/public/landing (Tier C - 10 min cache)
+ * - GET /api/public/tournaments/:id (Tier C - 10 min cache)
+ * - GET /api/public/tournaments/:id/schedule (Tier A - live schedule & scores)
+ * - POST /api/public/mailing-list/subscribe (Public idempotent mailing list signup)
+ * No mock fallbacks: live backend responses and errors surface cleanly to the UI.
  */
 
 import { apiClient } from "./apiClient"
-import type { LandingShowcaseResponse } from "../types/api"
-import { STATIC_ASSETS } from "../data/staticAssets"
+import type {
+  FeaturedTournamentItem,
+  LandingShowcaseResponse,
+  MailingListSubscribeResponse,
+  PublicTournamentScheduleResponse,
+} from "../types/api"
 
-const MOCK_LANDING_SHOWCASE: LandingShowcaseResponse = {
-  featuredTournaments: [
-    {
-      id: "e4b2d184-7c98-4c01-a1b7-d1a293849102",
-      title: "Egyptian Collegiate Football Cup 2026",
-      sport: "Football",
-      statusCategory: "live",
-      startDate: "2026-10-15T09:00:00Z",
-      endDate: "2026-10-28T21:00:00Z",
-      venue: "Cairo University Stadium",
-      city: "Giza",
-      coverImageUrl: STATIC_ASSETS.tournamentFootball,
-      teamsCount: 16,
-      sponsor: {
-        name: "Red Bull Egypt",
-        badge: "REDBULL",
-        logoUrl: "https://cdn.fnctn.eg/sponsors/redbull.png",
-      },
-      fanServices: [
-        { icon: "🍔", label: "Food Trucks" },
-        { icon: "🎧", label: "Live DJ Sets" },
-        { icon: "🎁", label: "Energy Giveaways" },
-      ],
-    },
-    {
-      id: "c1f7a049-9231-4821-b1e9-918237461920",
-      title: "National Universities Padel Masters 2026",
-      sport: "Padel",
-      statusCategory: "upcoming",
-      startDate: "2026-11-05T10:00:00Z",
-      endDate: "2026-11-08T22:00:00Z",
-      venue: "New Cairo Athletic Club",
-      city: "New Cairo",
-      coverImageUrl: STATIC_ASSETS.tournamentPadel,
-      teamsCount: 32,
-      sponsor: {
-        name: "Vodafone Egypt",
-        badge: "VODAFONE",
-        logoUrl: "https://cdn.fnctn.eg/sponsors/vodafone.png",
-      },
-      fanServices: [
-        { icon: "🎾", label: "Padel Clinic Demos" },
-        { icon: "🥤", label: "Hydration Lounges" },
-      ],
-    },
-    {
-      id: "a9e8b7c6-5d4e-3f2a-1b0c-9876543210fe",
-      title: "All-Egypt Collegiate Basketball Classic 2025",
-      sport: "Basketball",
-      statusCategory: "past",
-      startDate: "2025-12-10T14:00:00Z",
-      endDate: "2025-12-22T20:00:00Z",
-      venue: "AUC Sports Center Arena",
-      city: "New Cairo",
-      coverImageUrl: STATIC_ASSETS.tournamentBasketball,
-      teamsCount: 12,
-      sponsor: {
-        name: "Nike Sports",
-        badge: "NIKE",
-        logoUrl: "https://cdn.fnctn.eg/sponsors/nike.png",
-      },
-      fanServices: [
-        { icon: "🏀", label: "All-Star Dunk Contest" },
-        { icon: "🏆", label: "Championship Trophy Area" },
-      ],
-    },
-  ],
-}
-
-export async function fetchLandingShowcase(): Promise<LandingShowcaseResponse> {
+export async function fetchLandingShowcase(
+  bypassCache = false,
+): Promise<LandingShowcaseResponse> {
   return apiClient.get<LandingShowcaseResponse>("/public/landing", {
     cacheTier: "TIER_C",
     cacheTags: ["public", "landing"],
     skipAuth: true,
-    mockFallback: MOCK_LANDING_SHOWCASE,
+    bypassCache,
   })
+}
+
+export async function fetchPublicTournamentById(
+  tournamentId: string,
+  bypassCache = false,
+): Promise<FeaturedTournamentItem> {
+  return apiClient.get<FeaturedTournamentItem>(`/public/tournaments/${tournamentId}`, {
+    cacheTier: "TIER_C",
+    cacheTags: ["public", "tournament", tournamentId],
+    skipAuth: true,
+    bypassCache,
+  })
+}
+
+export async function fetchPublicTournamentSchedule(
+  tournamentId: string,
+): Promise<PublicTournamentScheduleResponse> {
+  return apiClient.get<PublicTournamentScheduleResponse>(
+    `/public/tournaments/${tournamentId}/schedule`,
+    {
+      cacheTier: "TIER_A",
+      skipAuth: true,
+      bypassCache: true,
+    },
+  )
+}
+
+export async function subscribeToMailingList(
+  email: string,
+  source = "operations_desk",
+): Promise<MailingListSubscribeResponse> {
+  return apiClient.post<MailingListSubscribeResponse>(
+    "/public/mailing-list/subscribe",
+    { email: email.trim(), source },
+    { skipAuth: true },
+  )
 }

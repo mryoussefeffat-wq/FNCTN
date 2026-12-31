@@ -1,12 +1,18 @@
 import { useState, useEffect, useMemo } from "react"
 import Logo from "../../components/Logo"
+import { useAuth } from "../../context/AuthContext"
 import type { CommitteeTournament } from "../../types/organizer"
 import {
   useOrganizerDashboard,
   useOrganizerTournaments,
   useVerificationDesk,
 } from "../../hooks/useOrganizerPortal"
-import { deleteTournament } from "../../services/organizerService"
+import {
+  clearFeaturedTournament,
+  deleteTournament,
+  setFeaturedTournament,
+  setTournamentVisibility,
+} from "../../services/organizerService"
 import OrganizerDashboardView from "./OrganizerDashboardView"
 import TournamentSetupView from "./TournamentSetupView"
 import ManageTeamsView from "./ManageTeamsView"
@@ -30,8 +36,13 @@ export default function OrganizerContainer({
   onOpenUniversity,
   onLogout,
 }: OrganizerContainerProps) {
+  const { hasRole } = useAuth()
+  const isAdmin = hasRole("ADMIN")
+
   const [activeTab, setActiveTab] = useState<OrganizerTab>("dashboard")
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>("")
+  const [dashboardActionError, setDashboardActionError] = useState<string | null>(null)
+  const [mutatingTournamentId, setMutatingTournamentId] = useState<string | null>(null)
 
   // Live backend queries
   const {
@@ -70,22 +81,29 @@ export default function OrganizerContainer({
   }, [tournamentList, selectedTournamentId])
 
   const dashboardTournaments: CommitteeTournament[] = useMemo(() => {
-    const allowedSports = ["Football", "Basketball", "Padel", "Track & Field"] as const
     return (dashboardData?.tournaments ?? []).map((t) => ({
       id: t.id,
       title: t.title,
-      sport: allowedSports.includes(t.sport as (typeof allowedSports)[number])
-        ? (t.sport as CommitteeTournament["sport"])
-        : "Football",
+      sport: t.sport || "Football",
       universityLeague: t.universityLeague || "",
       status: t.status,
-      startDate: t.startDate,
-      endDate: t.endDate,
+      startDate: t.startDate ?? null,
+      endDate: t.endDate ?? null,
       venue: t.venue,
       pitchName: t.pitchName || "",
+      city: t.city ?? null,
+      coverImageUrl: t.coverImageUrl ?? null,
+      isPublished: Boolean(t.isPublished),
+      isFeatured: Boolean(t.isFeatured),
       maxTeams: t.maxTeams,
       enrolledTeamsCount: t.enrolledTeamsCount,
       entryFeeEgp: t.entryFeeEgp,
+      prizePoolEgp: t.prizePoolEgp ?? null,
+      showPrizePool: Boolean(t.showPrizePool),
+      showFanTickets: Boolean(t.showFanTickets),
+      showTicketCapacity: Boolean(t.showTicketCapacity),
+      fanTicketModalities: t.fanTicketModalities ?? null,
+      fanTickets: t.fanTickets || [],
       paymentInstructions: "",
       rules: {
         matchDurationMinutes: 90,
@@ -111,9 +129,68 @@ export default function OrganizerContainer({
       ? teamPayments.filter((p) => p.status === "pending").length
       : (dashboardData?.pendingFeeCount ?? 0)
 
+  function extractActionError(err: unknown, fallback: string): string {
+    if (
+      err &&
+      typeof err === "object" &&
+      "detail" in err &&
+      typeof (err as { detail: unknown }).detail === "string"
+    ) {
+      return (err as { detail: string }).detail
+    }
+    if (err instanceof Error && err.message) return err.message
+    return fallback
+  }
+
   async function handleDeleteTournamentFromDashboard(tournamentId: string) {
-    await deleteTournament(tournamentId)
-    await Promise.all([refreshDashboard(), refreshTournaments()])
+    setDashboardActionError(null)
+    setMutatingTournamentId(tournamentId)
+    try {
+      await deleteTournament(tournamentId)
+      await Promise.all([refreshDashboard(), refreshTournaments()])
+    } catch (err) {
+      setDashboardActionError(extractActionError(err, "Failed to delete tournament"))
+    } finally {
+      setMutatingTournamentId(null)
+    }
+  }
+
+  async function handleToggleVisibilityFromDashboard(
+    tournamentId: string,
+    isPublished: boolean,
+  ) {
+    setDashboardActionError(null)
+    setMutatingTournamentId(tournamentId)
+    try {
+      await setTournamentVisibility(tournamentId, isPublished)
+      await Promise.all([refreshDashboard(), refreshTournaments()])
+    } catch (err) {
+      setDashboardActionError(extractActionError(err, "Failed to update website visibility"))
+    } finally {
+      setMutatingTournamentId(null)
+    }
+  }
+
+  async function handleToggleFeaturedFromDashboard(
+    tournamentId: string,
+    isCurrentlyFeatured: boolean,
+  ) {
+    setDashboardActionError(null)
+    setMutatingTournamentId(tournamentId)
+    try {
+      if (isCurrentlyFeatured) {
+        await clearFeaturedTournament()
+      } else {
+        await setFeaturedTournament(tournamentId)
+      }
+      await Promise.all([refreshDashboard(), refreshTournaments()])
+    } catch (err) {
+      setDashboardActionError(
+        extractActionError(err, "Failed to update featured website tournament"),
+      )
+    } finally {
+      setMutatingTournamentId(null)
+    }
   }
 
   async function handleTournamentsMutated(newSelectedId?: string) {
@@ -287,8 +364,13 @@ export default function OrganizerContainer({
             pendingIdCount={pendingIdCount}
             pendingFeeCount={pendingFeeCount}
             loading={dashboardLoading}
-            error={dashboardError}
-            onRetry={() => void refreshDashboard()}
+            error={dashboardActionError || dashboardError}
+            canDelete={isAdmin}
+            mutatingTournamentId={mutatingTournamentId}
+            onRetry={() => {
+              setDashboardActionError(null)
+              void refreshDashboard()
+            }}
             onOpenPitchController={(id) => {
               setSelectedTournamentId(id)
               setActiveTab("pitch")
@@ -308,7 +390,15 @@ export default function OrganizerContainer({
               setActiveTab("setup")
               window.scrollTo({ top: 0, behavior: "smooth" })
             }}
-            onDeleteTournament={(id) => void handleDeleteTournamentFromDashboard(id)}
+            onToggleVisibility={(id, nextPublished) =>
+              void handleToggleVisibilityFromDashboard(id, nextPublished)
+            }
+            onToggleFeatured={(id, isCurrentlyFeatured) =>
+              void handleToggleFeaturedFromDashboard(id, isCurrentlyFeatured)
+            }
+            onDeleteTournament={
+              isAdmin ? (id) => void handleDeleteTournamentFromDashboard(id) : undefined
+            }
           />
         )}
 
@@ -317,6 +407,7 @@ export default function OrganizerContainer({
             selectedTournamentId={selectedTournamentId || null}
             tournamentsList={tournamentList}
             tournamentsListLoading={tournamentsListLoading}
+            canDelete={isAdmin}
             onSelectTournament={(id) => setSelectedTournamentId(id)}
             onTournamentsMutated={handleTournamentsMutated}
             onBackToDashboard={() => setActiveTab("dashboard")}

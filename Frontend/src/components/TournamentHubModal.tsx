@@ -4,26 +4,11 @@ interface TournamentHubModalProps {
   isOpen: boolean
   event: TournamentEvent | null
   onClose: () => void
-  onSignUpAthlete: () => void
+  onFollowScore?: (tournamentId: string) => void
+  onSignUpAthlete?: () => void
 }
 
-const UNIVERSITY_CODE_TO_NAME: Record<string, string> = {
-  CU: "Cairo University",
-  AUC: "American University in Cairo (AUC)",
-  GUC: "German University in Cairo (GUC)",
-  BUE: "British University in Egypt (BUE)",
-  ASU: "Ain Shams University",
-  MSA: "MSA University",
-  HU: "Helwan University",
-  AU: "Alexandria University",
-  MIU: "Misr International University (MIU)",
-  MUST: "Misr University for Science & Technology",
-  FUE: "Future University in Egypt (FUE)",
-  AAST: "Arab Academy (AASTMT)",
-}
-
-function getUniversityBadge(name: string, explicitCode?: string): string {
-  if (explicitCode && explicitCode.trim()) return explicitCode.trim().toUpperCase()
+function getUniversityBadge(name: string): string {
   const parenMatch = name.match(/\(([A-Z0-9]{2,5})\)/)
   if (parenMatch) return parenMatch[1]
   const words = name
@@ -45,30 +30,15 @@ function resolveParticipatingUniversities(
   const seen = new Set<string>()
   const result: { code: string; name: string }[] = []
 
-  if (Array.isArray(event.participatingUniversities)) {
-    for (const rawName of event.participatingUniversities) {
-      const cleanName = rawName.trim()
-      if (!cleanName) continue
-      const key = cleanName.toLowerCase()
-      if (seen.has(key)) continue
-      seen.add(key)
-      result.push({
-        code: getUniversityBadge(cleanName),
-        name: cleanName,
-      })
-    }
-    return result
-  }
-
-  for (const team of event.teams || []) {
-    const code = (team.uni || "").trim().toUpperCase()
-    const fullName = UNIVERSITY_CODE_TO_NAME[code] || code || team.name
-    const key = fullName.toLowerCase()
-    if (!fullName || seen.has(key)) continue
+  for (const rawName of event.participatingUniversities || []) {
+    const cleanName = rawName.trim()
+    if (!cleanName) continue
+    const key = cleanName.toLowerCase()
+    if (seen.has(key)) continue
     seen.add(key)
     result.push({
-      code: getUniversityBadge(fullName, code || undefined),
-      name: fullName,
+      code: getUniversityBadge(cleanName),
+      name: cleanName,
     })
   }
   return result
@@ -85,7 +55,7 @@ export default function TournamentHubModal({
   isOpen,
   event,
   onClose,
-  onSignUpAthlete,
+  onFollowScore,
 }: TournamentHubModalProps) {
   if (!isOpen || !event) return null
 
@@ -107,6 +77,16 @@ export default function TournamentHubModal({
 
         {/* Tournament Header */}
         <div className="border-b border-[#1F1F24] pb-3.5 pr-10 sm:pb-4 sm:pr-0">
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <span className="rounded-md bg-[#A60E13] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-white">
+              {event.sport}
+            </span>
+            {event.universityLeague && (
+              <span className="font-mono text-[10px] uppercase text-[#8E8E93]">
+                {event.universityLeague}
+              </span>
+            )}
+          </div>
           <h2 className="font-sans font-semibold text-2xl sm:text-3xl text-white">
             {event.title}
           </h2>
@@ -116,27 +96,113 @@ export default function TournamentHubModal({
             <span>📅 {event.date}</span>
             <span>·</span>
             <span className="font-bold text-[#A60E13]">{event.teamsCount}</span>
+            {event.prize && (
+              <>
+                <span>·</span>
+                <span className="rounded-md border border-[#A60E13]/40 bg-[#A60E13]/15 px-2 py-0.5 font-bold text-white">
+                  🏆 {event.prize}
+                </span>
+              </>
+            )}
           </div>
         </div>
+
+        {/* Fan Tickets & Modalities Section (omitted when both tiers & modalities are empty) */}
+        {(event.fanTickets.length > 0 || event.fanTicketModalities) && (
+          <div className="my-4 sm:my-5 rounded-2xl border border-[#1F1F24] bg-[#000000] p-3.5 sm:p-4 space-y-3">
+            <p className="font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-[#A60E13] font-bold">
+              🎟️ Fan Tickets &amp; Entry Modalities:
+            </p>
+
+            {event.fanTickets.length > 0 && (
+              <div className="space-y-2">
+                {event.fanTickets.map((tk) => {
+                  const statusStyle =
+                    tk.status === "SOLD_OUT"
+                      ? "border-zinc-700 bg-zinc-900 text-zinc-400"
+                      : tk.status === "LIMITED"
+                        ? "border-amber-400/50 bg-amber-500/15 text-amber-300"
+                        : "border-emerald-500/40 bg-emerald-950/40 text-emerald-300"
+                  const statusLabel =
+                    tk.status === "SOLD_OUT"
+                      ? "Sold Out"
+                      : tk.status === "LIMITED"
+                        ? "Limited"
+                        : "Available"
+
+                  return (
+                    <div
+                      key={tk.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-[#1F1F24] bg-[#0A0A0A] p-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-white">{tk.tier}</span>
+                          <span
+                            className={`rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${statusStyle}`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </div>
+                        {tk.description && (
+                          <p className="mt-1 text-[11px] text-white/75">{tk.description}</p>
+                        )}
+                        {tk.totalCapacity !== null && (
+                          <p className="mt-0.5 font-mono text-[10px] text-[#8E8E93]">
+                            {tk.totalCapacity.toLocaleString("en-US")}{" "}
+                            {tk.totalCapacity === 1 ? "place" : "places"}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="shrink-0 font-mono text-sm font-bold text-white sm:text-right">
+                        {tk.priceEgp === 0
+                          ? "Free"
+                          : `EGP ${tk.priceEgp.toLocaleString("en-US")}`}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            {event.fanTicketModalities && (
+              <div className="rounded-xl border border-[#1F1F24] bg-[#0A0A0A] p-3 text-xs text-white/80">
+                <p className="mb-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">
+                  Entry &amp; Purchase Modalities
+                </p>
+                <p className="leading-relaxed whitespace-pre-line">
+                  {event.fanTicketModalities}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Spectator & Fan Services Section */}
         <div className="my-4 sm:my-5 rounded-2xl border border-[#1F1F24] bg-[#000000] p-3.5 sm:p-4">
           <p className="mb-2 font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-[#A60E13] font-bold">
             Spectator &amp; Fan Services:
           </p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {event.fanServices.map((fs, idx) => (
-              <div
-                key={idx}
-                className="flex items-center gap-2 rounded-lg bg-[#0A0A0A] border border-[#1F1F24] p-2 sm:p-2.5 text-xs text-white"
-              >
-                <span className="text-sm sm:text-base">{fs.icon}</span>
-                <span className="text-[10px] sm:text-[11px] font-medium truncate">
-                  {fs.label}
-                </span>
-              </div>
-            ))}
-          </div>
+          {event.fanServices.length > 0 ? (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {event.fanServices.map((fs, idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center gap-2 rounded-lg bg-[#0A0A0A] border border-[#1F1F24] p-2 sm:p-2.5 text-xs text-white"
+                >
+                  {fs.icon && <span className="text-sm sm:text-base">{fs.icon}</span>}
+                  <span className="text-[10px] sm:text-[11px] font-medium truncate">
+                    {fs.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-[#8E8E93]">
+              Spectator amenities and fan zone perks will be announced soon.
+            </p>
+          )}
         </div>
 
         {/* Official Sponsors Section (under Spectator & Fan Services) */}
@@ -159,6 +225,11 @@ export default function TournamentHubModal({
                     {sp.tier && (
                       <p className="truncate font-mono text-[10px] text-[#8E8E93]">
                         {sp.tier}
+                      </p>
+                    )}
+                    {(sp.description || sp.tagline) && (
+                      <p className="mt-0.5 truncate text-[11px] text-white/70">
+                        {sp.description || sp.tagline}
                       </p>
                     )}
                   </div>
@@ -189,7 +260,7 @@ export default function TournamentHubModal({
             </div>
           ) : (
             <p className="rounded-xl border border-[#1F1F24] bg-[#000000] p-3 text-xs text-[#8E8E93]">
-              Participating universities will be announced soon.
+              Participating universities will be listed as campus teams enroll.
             </p>
           )}
         </div>
@@ -199,21 +270,27 @@ export default function TournamentHubModal({
           <p className="mb-1 font-semibold text-white">
             Official Tournament Regulations:
           </p>
-          <p className="leading-relaxed">{event.rulesSummary}</p>
+          <p className="leading-relaxed whitespace-pre-line">
+            {event.rulesSummary ||
+              "Official tournament rules and regulations will be published ahead of kickoff."}
+          </p>
         </div>
 
         {/* CTA */}
         <div className="mt-5 sm:mt-6 flex flex-col gap-2.5 sm:flex-row sm:gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              onClose()
-              onSignUpAthlete()
-            }}
-            className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#A60E13] py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-[0.99] cursor-pointer shadow-md shadow-[#A60E13]/30"
-          >
-            Join as University Athlete
-          </button>
+          {event.id && onFollowScore && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose()
+                onFollowScore(event.id)
+              }}
+              className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#A60E13] py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-[0.99] cursor-pointer shadow-md shadow-[#A60E13]/30"
+            >
+              <span>Follow Score</span>
+              <span>→</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

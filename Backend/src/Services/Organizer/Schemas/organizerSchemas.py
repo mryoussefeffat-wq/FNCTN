@@ -1,10 +1,12 @@
 """Pydantic schemas for Tournament Organizer Portal (Staff / Committee Pitch Tools)."""
 
 from typing import Dict, List, Optional, Literal
-from pydantic import BaseModel, ConfigDict, Field
+from uuid import UUID
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 TournamentStatusEnum = Literal["live", "upcoming", "completed"]
+TicketTierStatusEnum = Literal["AVAILABLE", "LIMITED", "SOLD_OUT"]
 RollCallStatusEnum = Literal["present", "no_show", "unmarked"]
 PaymentReviewStatusEnum = Literal["paid", "pending", "rejected"]
 FixtureMatchStatusEnum = Literal["scheduled", "completed", "postponed", "cancelled"]
@@ -26,6 +28,7 @@ MatchPeriodEnum = Literal[
 class OrganizerSponsorSchema(BaseModel):
     id: Optional[str] = None
     name: str
+    badge: Optional[str] = None
     tier: Literal["Title", "Presenting", "Official Partner", "Supporter"] = "Official Partner"
     logoUrl: Optional[str] = ""
     tagline: Optional[str] = None
@@ -37,6 +40,27 @@ class OrganizerFanServiceSchema(BaseModel):
     icon: Optional[str] = ""
     label: str
     enabled: bool = True
+
+
+class FanTicketTierInput(BaseModel):
+    id: Optional[UUID] = None
+    tier: str = Field(..., min_length=1, max_length=100)
+    priceEgp: int = Field(default=0, ge=0)
+    description: Optional[str] = None
+    totalCapacity: Optional[int] = Field(default=None, ge=0)
+    status: TicketTierStatusEnum = "AVAILABLE"
+    sortOrder: Optional[int] = Field(default=None, ge=0)
+
+
+class FanTicketTierSchema(BaseModel):
+    id: str
+    tier: str
+    priceEgp: int = 0
+    description: Optional[str] = None
+    totalCapacity: Optional[int] = None
+    soldCount: int = 0
+    status: TicketTierStatusEnum = "AVAILABLE"
+    sortOrder: int = 0
 
 
 class TournamentRulesSchema(BaseModel):
@@ -53,13 +77,23 @@ class OrganizerTournamentSummary(BaseModel):
     sport: str
     universityLeague: str = ""
     status: TournamentStatusEnum
-    startDate: str
-    endDate: str
+    startDate: Optional[str] = None
+    endDate: Optional[str] = None
     venue: str
     pitchName: str = ""
+    city: Optional[str] = None
+    coverImageUrl: Optional[str] = None
+    isPublished: bool = False
+    isFeatured: bool = False
     enrolledTeamsCount: int
     maxTeams: int
     entryFeeEgp: int
+    prizePoolEgp: Optional[int] = None
+    showPrizePool: bool = False
+    showFanTickets: bool = False
+    showTicketCapacity: bool = False
+    fanTicketModalities: Optional[str] = None
+    fanTickets: List[FanTicketTierSchema] = Field(default_factory=list)
     collectedFeesEgp: int
     totalExpectedFeesEgp: int
     pendingVerificationsCount: int
@@ -79,6 +113,8 @@ class TournamentDropdownItem(BaseModel):
     title: str
     sport: str
     status: TournamentStatusEnum
+    isPublished: bool = False
+    isFeatured: bool = False
     enrolledTeamsCount: int
     maxTeams: int
     bracketSize: BracketSizeEnum = 8
@@ -89,17 +125,40 @@ class CreateTournamentPayload(BaseModel):
     sport: str = Field(..., min_length=2, max_length=50)
     universityLeague: Optional[str] = Field(default="Egyptian Inter-University League", max_length=150)
     status: TournamentStatusEnum = "upcoming"
-    startDate: Optional[str] = ""
-    endDate: Optional[str] = ""
+    startDate: Optional[str] = None
+    endDate: Optional[str] = None
     venue: str = Field(..., min_length=2, max_length=255)
     pitchName: Optional[str] = ""
+    city: Optional[str] = Field(default=None, max_length=100)
+    coverImageUrl: Optional[str] = None
+    isPublished: bool = False
     maxTeams: int = Field(default=8, ge=2, le=128)
     entryFeeEgp: int = Field(default=0, ge=0)
+    prizePoolEgp: Optional[int] = Field(default=None, ge=0)
+    showPrizePool: bool = False
+    showFanTickets: bool = False
+    showTicketCapacity: bool = False
+    fanTicketModalities: Optional[str] = None
+    fanTickets: List[FanTicketTierInput] = Field(default_factory=list)
     paymentInstructions: Optional[str] = ""
     rulesSummary: Optional[str] = ""
     bracketSize: Optional[BracketSizeEnum] = None
     fanServices: List[OrganizerFanServiceSchema] = Field(default_factory=list)
     sponsors: List[OrganizerSponsorSchema] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_visibility_invariants(self) -> "CreateTournamentPayload":
+        if self.showPrizePool and (self.prizePoolEgp is None or self.prizePoolEgp <= 0):
+            raise ValueError(
+                "Enter a positive prize pool amount (EGP) before enabling prize visibility on the website."
+            )
+        has_tiers = any(t.tier.strip() for t in self.fanTickets)
+        has_modalities = bool((self.fanTicketModalities or "").strip())
+        if self.showFanTickets and not has_tiers and not has_modalities:
+            raise ValueError(
+                "Add at least one fan ticket tier or entry modality details before showing fan tickets on the website."
+            )
+        return self
 
 
 class TournamentSetupData(BaseModel):
@@ -108,13 +167,23 @@ class TournamentSetupData(BaseModel):
     sport: str
     universityLeague: str = ""
     status: TournamentStatusEnum = "upcoming"
-    startDate: str = ""
-    endDate: str = ""
+    startDate: Optional[str] = None
+    endDate: Optional[str] = None
     venue: str = ""
     pitchName: str = ""
+    city: Optional[str] = None
+    coverImageUrl: Optional[str] = None
+    isPublished: bool = False
+    isFeatured: bool = False
     maxTeams: int = 8
     enrolledTeamsCount: int = 0
     entryFeeEgp: int = 0
+    prizePoolEgp: Optional[int] = None
+    showPrizePool: bool = False
+    showFanTickets: bool = False
+    showTicketCapacity: bool = False
+    fanTicketModalities: Optional[str] = None
+    fanTickets: List[FanTicketTierSchema] = Field(default_factory=list)
     paymentInstructions: str = ""
     bracketSize: BracketSizeEnum = 8
     rules: TournamentRulesSchema
@@ -131,13 +200,60 @@ class UpdateTournamentSetupPayload(BaseModel):
     endDate: Optional[str] = None
     venue: Optional[str] = None
     pitchName: Optional[str] = None
+    city: Optional[str] = Field(default=None, max_length=100)
+    coverImageUrl: Optional[str] = None
+    isPublished: Optional[bool] = None
     maxTeams: Optional[int] = Field(default=None, ge=2, le=128)
     entryFeeEgp: Optional[int] = Field(default=None, ge=0)
+    prizePoolEgp: Optional[int] = Field(default=None, ge=0)
+    showPrizePool: Optional[bool] = None
+    showFanTickets: Optional[bool] = None
+    showTicketCapacity: Optional[bool] = None
+    fanTicketModalities: Optional[str] = None
+    fanTickets: Optional[List[FanTicketTierInput]] = None
     paymentInstructions: Optional[str] = None
     rulesSummary: Optional[str] = None
     rules: Optional[TournamentRulesSchema] = None
     sponsors: Optional[List[OrganizerSponsorSchema]] = None
     fanServices: Optional[List[OrganizerFanServiceSchema]] = None
+
+    @model_validator(mode="after")
+    def validate_visibility_invariants(self) -> "UpdateTournamentSetupPayload":
+        if (
+            self.showPrizePool is True
+            and "prizePoolEgp" in self.model_fields_set
+            and (self.prizePoolEgp is None or self.prizePoolEgp <= 0)
+        ):
+            raise ValueError(
+                "Enter a positive prize pool amount (EGP) before enabling prize visibility on the website."
+            )
+        if (
+            self.showFanTickets is True
+            and "fanTickets" in self.model_fields_set
+            and "fanTicketModalities" in self.model_fields_set
+        ):
+            has_tiers = any(t.tier.strip() for t in (self.fanTickets or []))
+            has_modalities = bool((self.fanTicketModalities or "").strip())
+            if not has_tiers and not has_modalities:
+                raise ValueError(
+                    "Add at least one fan ticket tier or entry modality details before showing fan tickets on the website."
+                )
+        return self
+
+
+class TournamentVisibilityPayload(BaseModel):
+    isPublished: bool
+
+
+class TournamentVisibilityResponse(BaseModel):
+    tournamentId: str
+    isPublished: bool
+    isFeatured: bool
+
+
+class TournamentFeaturedResponse(BaseModel):
+    tournamentId: Optional[str] = None
+    isFeatured: bool
 
 
 # ==========================================

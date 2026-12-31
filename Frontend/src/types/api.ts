@@ -4,18 +4,14 @@
  */
 
 import type {
-  CommitteeTournament,
   LiveMatchControllerState,
   MatchEvent,
   MatchPeriod,
-  OrganizerFanService,
-  OrganizerSponsor,
   PaymentReviewStatus,
   PlayerReviewItem,
   RollCallPlayer,
   RollCallStatus,
   TeamPaymentItem,
-  TournamentRules,
 } from "./organizer"
 
 import type {
@@ -51,40 +47,115 @@ export interface ApiProblemDetails {
 // Domain 1: Public & Showcase
 // ============================================================================
 
+export interface PublicSponsorItem {
+  name: string
+  badge: string
+  tier?: string | null
+  tagline?: string | null
+  description?: string | null
+  logoUrl?: string | null
+}
+
+export interface PublicTicketTierItem {
+  id: string
+  tier: string
+  priceEgp: number
+  description?: string | null
+  totalCapacity: number | null
+  remainingCapacity?: number | null
+  status: "AVAILABLE" | "LIMITED" | "SOLD_OUT"
+  sortOrder: number
+}
+
 export interface FeaturedTournamentItem {
   id: string
   title: string
   sport: string
+  universityLeague?: string | null
   statusCategory: "live" | "upcoming" | "past"
-  startDate: string
-  endDate: string
-  venue: string
-  city: string
-  coverImageUrl: string
+  isFeatured: boolean
+  startDate: string | null
+  endDate: string | null
+  venue: string | null
+  pitchName: string | null
+  city: string | null
+  coverImageUrl: string | null
+  maxTeams: number
+  enrolledTeamsCount: number
   teamsCount: number
-  sponsor: {
-    name: string
-    badge: string
-    tier?: string | null
-    tagline?: string | null
-    logoUrl?: string | null
-  }
-  sponsors?: {
-    name: string
-    badge: string
-    tier?: string | null
-    tagline?: string | null
-    logoUrl?: string | null
-  }[]
-  participatingUniversities?: string[]
+  prizePoolEgp?: number | null
+  rulesSummary: string | null
+  sponsor: PublicSponsorItem | null
+  sponsors: PublicSponsorItem[]
+  participatingUniversities: string[]
   fanServices: {
     icon: string
     label: string
   }[]
+  fanTickets?: PublicTicketTierItem[]
+  fanTicketModalities?: string | null
 }
 
 export interface LandingShowcaseResponse {
+  featuredTournament: FeaturedTournamentItem | null
   featuredTournaments: FeaturedTournamentItem[]
+}
+
+export interface PublicScheduleTeam {
+  id: string
+  name: string
+  university: string
+  code: string
+  color: string
+}
+
+export interface PublicScheduleMatch {
+  matchId: string
+  roundNumber: number
+  matchNumber: number
+  stage: string
+  label: string
+  teamA: PublicScheduleTeam | null
+  teamB: PublicScheduleTeam | null
+  placeholderA: string
+  placeholderB: string
+  scoreA: number
+  scoreB: number
+  winnerSlot: "teamA" | "teamB" | null
+  status: "scheduled" | "live" | "completed" | "postponed" | "cancelled"
+  note: string | null
+  date: string | null
+  startTime: string | null
+  endTime: string | null
+  venue: string | null
+}
+
+export interface PublicScheduleRound {
+  roundNumber: number
+  title: string
+  matches: PublicScheduleMatch[]
+}
+
+export interface PublicTournamentScheduleResponse {
+  tournamentId: string
+  tournamentTitle: string
+  sport: string
+  statusCategory: "live" | "upcoming" | "past"
+  venue: string | null
+  startDate: string | null
+  endDate: string | null
+  champion: PublicScheduleTeam | null
+  rounds: PublicScheduleRound[]
+}
+
+export interface MailingListSubscribeRequest {
+  email: string
+  source?: string
+}
+
+export interface MailingListSubscribeResponse {
+  subscribed: boolean
+  message: string
 }
 
 // ============================================================================
@@ -349,56 +420,23 @@ export interface TournamentApplicationResponse {
 }
 
 // ============================================================================
-// Domain 4: Tournament Organizer
+// Domain 4: Tournament Organizer (Shared Review & Match Day Models)
+// Canonical tournament CRUD/visibility contracts live in services/organizerService.ts
 // ============================================================================
 
-export interface OrganizerDashboardTournament {
-  id: string
-  title: string
-  sport: string
-  status: "live" | "upcoming" | "completed"
-  startDate: string
-  endDate: string
-  venue: string
-  enrolledTeamsCount: number
-  maxTeams: number
-  entryFeeEgp: number
-  collectedFeesEgp: number
-  totalExpectedFeesEgp: number
-  pendingVerificationsCount: number
+export interface TournamentVisibilityPayload {
+  isPublished: boolean
 }
 
-export interface OrganizerDashboardResponse {
-  organizerCommittee: string
-  tournaments: OrganizerDashboardTournament[]
+export interface TournamentVisibilityResponse {
+  tournamentId: string
+  isPublished: boolean
+  isFeatured: boolean
 }
 
-export interface CreateTournamentPayload {
-  title: string
-  sport: string
-  universityLeague: string
-  startDate: string
-  endDate: string
-  venue: string
-  pitchName: string
-  maxTeams: number
-  entryFeeEgp: number
-  paymentInstructions?: string
-}
-
-export interface TournamentSetupData {
-  id: string
-  title: string
-  sport: string
-  rules: TournamentRules
-  sponsors: OrganizerSponsor[]
-  fanServices: OrganizerFanService[]
-}
-
-export interface UpdateTournamentSetupPayload {
-  rules?: TournamentRules
-  sponsors?: OrganizerSponsor[]
-  fanServices?: OrganizerFanService[]
+export interface TournamentFeaturedResponse {
+  tournamentId: string | null
+  isFeatured: boolean
 }
 
 export interface VerificationDeskResponse {

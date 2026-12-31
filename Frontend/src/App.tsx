@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom"
 import LandingPage from "./components/LandingPage"
+import PublicTournamentSchedulePage from "./components/PublicTournamentSchedulePage"
 import AthleteSignUp from "./components/AthleteSignUp"
 import AthleteOnboarding from "./components/AthleteOnboarding"
 import { Phone } from "./components/PhoneLayout"
@@ -39,6 +40,9 @@ function LandingRoute() {
         } else {
           navigate("/signup/athlete")
         }
+      }}
+      onFollowScore={(tournamentId) => {
+        navigate(`/tournaments/${tournamentId}/schedule`)
       }}
       onOpenOrganizerPortal={() => {
         if (user?.activePortal === "staff") {
@@ -128,8 +132,9 @@ function StaffPortalRoute() {
 export default function App() {
   return (
     <Routes>
-      {/* Public Landing */}
+      {/* Public Landing & Tournament Schedule/Scores */}
       <Route path="/" element={<LandingRoute />} />
+      <Route path="/tournaments/:tournamentId/schedule" element={<PublicTournamentSchedulePage />} />
 
       {/* Unified Config-Driven Portal Logins */}
       <Route path="/login" element={<Navigate to={PORTALS.athlete.loginPath} replace />} />

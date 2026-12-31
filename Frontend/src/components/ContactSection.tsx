@@ -1,5 +1,22 @@
 import { useState } from "react"
 import emailjs from "@emailjs/browser"
+import { INSTAGRAM_HANDLE, INSTAGRAM_URL } from "../config/social"
+import { subscribeToMailingList } from "../services/publicService"
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function extractApiError(err: unknown, fallback: string): string {
+  if (
+    err &&
+    typeof err === "object" &&
+    "detail" in err &&
+    typeof (err as { detail: unknown }).detail === "string"
+  ) {
+    return (err as { detail: string }).detail
+  }
+  if (err instanceof Error && err.message) return err.message
+  return fallback
+}
 
 export default function ContactSection() {
   const [formData, setFormData] = useState({
@@ -12,6 +29,12 @@ export default function ContactSection() {
   const [submitted, setSubmitted] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  // Mailing list subscription state
+  const [newsletterEmail, setNewsletterEmail] = useState("")
+  const [newsletterLoading, setNewsletterLoading] = useState(false)
+  const [newsletterError, setNewsletterError] = useState<string | null>(null)
+  const [newsletterSuccess, setNewsletterSuccess] = useState<string | null>(null)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -50,7 +73,9 @@ export default function ContactSection() {
       setSubmitted(true)
     } catch (error) {
       console.error("Failed to send message via EmailJS:", error)
-      setErrorMessage("Failed to send your message. Please try again or reach out directly via support@fnctn.sports.eg.")
+      setErrorMessage(
+        `Failed to send your message. Please try again or reach out to us on Instagram (${INSTAGRAM_HANDLE}).`,
+      )
     } finally {
       setIsSubmitting(false)
     }
@@ -66,6 +91,29 @@ export default function ContactSection() {
     })
     setSubmitted(false)
     setErrorMessage(null)
+  }
+
+  async function handleMailingListSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    const cleanEmail = newsletterEmail.trim()
+    if (!cleanEmail || !EMAIL_PATTERN.test(cleanEmail)) {
+      setNewsletterError("Please enter a valid email address.")
+      return
+    }
+
+    setNewsletterLoading(true)
+    setNewsletterError(null)
+    try {
+      const res = await subscribeToMailingList(cleanEmail, "operations_desk")
+      setNewsletterSuccess(res.message || "You're subscribed to FNCTN updates.")
+      setNewsletterEmail("")
+    } catch (err) {
+      setNewsletterError(
+        extractApiError(err, "Could not complete your subscription right now. Please try again."),
+      )
+    } finally {
+      setNewsletterLoading(false)
+    }
   }
 
   return (
@@ -88,36 +136,37 @@ export default function ContactSection() {
         </div>
 
         <div className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Column: Direct Communication Channels */}
+          {/* Info Column: Operations Desk + Compact Mailing List Subscription */}
           <div className="lg:col-span-5 flex flex-col gap-4">
-            <div className="rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-7 backdrop-blur-md">
+            {/* Operations Desk Card */}
+            <div className="rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-5 sm:p-6 backdrop-blur-md">
               <span className="font-mono text-[10px] uppercase font-bold text-[#A60E13]">
                 Official Support Channels
               </span>
               <h3 className="mt-1 font-sans font-semibold text-lg sm:text-xl text-white">
-                Campus Operations Desk
+                Operations Desk
               </h3>
 
-              <div className="mt-5 space-y-4 text-xs">
+              <div className="mt-4 space-y-3.5 text-xs">
                 {/* Email */}
                 <div className="flex items-start gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#000000] border border-[#1F1F24] text-sm text-[#A60E13]">
                     ✉️
                   </span>
-                  <div>
+                  <div className="min-w-0">
                     <span className="block font-mono text-[10px] text-[#8E8E93] uppercase">
                       Email Inquiries
                     </span>
                     <a
                       href="mailto:support@fnctn.sports.eg"
-                      className="font-semibold text-white hover:text-[#A60E13] transition"
+                      className="font-semibold text-white hover:text-[#A60E13] transition break-all"
                     >
                       support@fnctn.sports.eg
                     </a>
                   </div>
                 </div>
 
-                {/* Hotline / WhatsApp */}
+                {/* Phone / WhatsApp */}
                 <div className="flex items-start gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#000000] border border-[#1F1F24] text-sm text-[#A60E13]">
                     📞
@@ -137,22 +186,7 @@ export default function ContactSection() {
                   </div>
                 </div>
 
-                {/* Venue Headquarters */}
-                <div className="flex items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#000000] border border-[#1F1F24] text-sm text-[#A60E13]">
-                    📍
-                  </span>
-                  <div>
-                    <span className="block font-mono text-[10px] text-[#8E8E93] uppercase">
-                      Tournament Headquarters
-                    </span>
-                    <p className="font-semibold text-white mt-0.5 leading-snug">
-                      Cairo International Stadium Sports Center &amp; New Cairo Campus Center, Cairo, Egypt
-                    </p>
-                  </div>
-                </div>
-
-                {/* Office Hours */}
+                {/* Working Hours */}
                 <div className="flex items-start gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#000000] border border-[#1F1F24] text-sm text-[#A60E13]">
                     🕒
@@ -161,7 +195,7 @@ export default function ContactSection() {
                     <span className="block font-mono text-[10px] text-[#8E8E93] uppercase">
                       Working Hours
                     </span>
-                    <p className="text-white mt-0.5">
+                    <p className="text-white mt-0.5 leading-snug">
                       Sunday – Thursday: 9:00 AM – 6:00 PM <br />
                       <span className="font-mono text-[11px] text-[#A60E13] font-bold">
                         Matchday operations desk active 24/7
@@ -169,11 +203,103 @@ export default function ContactSection() {
                     </p>
                   </div>
                 </div>
+
+                {/* Instagram */}
+                <div className="flex items-start gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#000000] border border-[#1F1F24] text-sm text-[#A60E13]">
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+                      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <span className="block font-mono text-[10px] text-[#8E8E93] uppercase">
+                      Instagram
+                    </span>
+                    <a
+                      href={INSTAGRAM_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-white hover:text-[#A60E13] transition break-all"
+                    >
+                      {INSTAGRAM_HANDLE}
+                    </a>
+                  </div>
+                </div>
               </div>
+            </div>
+
+            {/* Compact Subscribe to Mailing List Card (Directly under Operations Desk) */}
+            <div className="rounded-2xl border border-[#1F1F24] bg-[#0A0A0A] p-4 backdrop-blur-md">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-sans font-semibold text-sm text-white">
+                  Subscribe to Our Mailing List
+                </h3>
+                <span className="font-mono text-[9px] uppercase font-bold text-[#A60E13]">
+                  Updates
+                </span>
+              </div>
+
+              {newsletterSuccess ? (
+                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs">
+                  <span className="text-emerald-300 font-medium truncate">
+                    ✓ {newsletterSuccess}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setNewsletterSuccess(null)}
+                    className="shrink-0 font-mono text-[10px] text-[#8E8E93] hover:text-white cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleMailingListSubmit} className="mt-2.5 space-y-2" noValidate>
+                  <div className="flex gap-2">
+                    <label htmlFor="fnctn-mailing-list-email" className="sr-only">
+                      Email Address
+                    </label>
+                    <input
+                      id="fnctn-mailing-list-email"
+                      type="email"
+                      required
+                      value={newsletterEmail}
+                      onChange={(e) => {
+                        setNewsletterEmail(e.target.value)
+                        if (newsletterError) setNewsletterError(null)
+                      }}
+                      placeholder="you@university.edu.eg"
+                      className="min-w-0 flex-1 rounded-xl border border-[#1F1F24] bg-[#000000] px-3 py-2 text-xs text-white placeholder-[#8E8E93]/60 focus:border-[#A60E13] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={newsletterLoading}
+                      className="flex shrink-0 items-center justify-center rounded-xl bg-[#A60E13] px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 cursor-pointer disabled:opacity-50"
+                    >
+                      {newsletterLoading ? "..." : "Subscribe"}
+                    </button>
+                  </div>
+
+                  {newsletterError && (
+                    <p className="text-[11px] text-red-300">{newsletterError}</p>
+                  )}
+                </form>
+              )}
             </div>
           </div>
 
-          {/* Right Column: Interactive Inquiry Form */}
+          {/* Interactive Inquiry Form Column */}
           <div className="lg:col-span-7 rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A] p-6 sm:p-8 backdrop-blur-xl shadow-2xl">
             {!submitted ? (
               <div>
@@ -181,7 +307,7 @@ export default function ContactSection() {
                   Send Us a Message
                 </h3>
                 <p className="text-xs text-white/70 mt-1 font-normal">
-                  Fill in your details below and our tournament coordination committee will respond within 72 hours.
+                  Fill in your details below and our tournament coordination committee will get back to you.
                 </p>
 
                 <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4">
@@ -292,11 +418,7 @@ export default function ContactSection() {
                   )}
 
                   {/* Submit Button */}
-                  <div className="mt-2 flex items-center justify-between border-t border-[#1F1F24] pt-3">
-                    <span className="text-[11px] font-mono text-[#8E8E93]">
-                      Response within 72 hours guaranteed.
-                    </span>
-
+                  <div className="mt-2 flex items-center justify-end border-t border-[#1F1F24] pt-3">
                     <button
                       type="submit"
                       disabled={isSubmitting}
