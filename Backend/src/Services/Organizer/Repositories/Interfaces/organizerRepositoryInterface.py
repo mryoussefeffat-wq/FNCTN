@@ -66,9 +66,13 @@ class OrganizerRepositoryInterface(ABC):
 
     @abstractmethod
     def save_tournament_bracket(
-        self, tournament_id: str, bracket_size: int, bracket_matches: List[Dict[str, Any]]
+        self,
+        tournament_id: str,
+        bracket_size: int,
+        bracket_matches: List[Dict[str, Any]],
+        include_third_place: bool = False,
     ) -> Dict[str, Any]:
-        """Persist bracket size and Round 1 team placements, syncing full knockout tree."""
+        """Persist knockout bracket size, Round 1 placements, and optional Third Place match."""
         pass
 
     # Tournaments Studio: Tournament Organization (Schedule)
@@ -152,7 +156,54 @@ class OrganizerRepositoryInterface(ABC):
         """Unenroll a team from a tournament and clear its bracket slots."""
         pass
 
-    # Fixtures Control
+    # Groups & Standings
+    @abstractmethod
+    def get_tournament_groups(self, tournament_id: str) -> Dict[str, Any]:
+        """Fetch groups, assigned approved teams, and auto-calculated standings."""
+        pass
+
+    @abstractmethod
+    def create_tournament_group(
+        self, tournament_id: str, payload: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Create a tournament group and assign approved enrolled teams."""
+        pass
+
+    @abstractmethod
+    def update_tournament_group(
+        self, tournament_id: str, group_id: str, updates: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Update group metadata and team membership, recalculating standings."""
+        pass
+
+    @abstractmethod
+    def delete_tournament_group(self, tournament_id: str, group_id: str) -> bool:
+        """Delete a tournament group (cascading its group matches and standings)."""
+        pass
+
+    # Fixtures Control & Matches CRUD
+    @abstractmethod
+    def list_tournament_matches(
+        self,
+        tournament_id: str,
+        match_type: Optional[str] = None,
+        group_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """List all group and/or knockout matches for a tournament."""
+        pass
+
+    @abstractmethod
+    def create_tournament_match(
+        self, tournament_id: str, payload: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Create a group or knockout match using approved enrolled teams only."""
+        pass
+
+    @abstractmethod
+    def delete_tournament_match(self, match_id: str) -> bool:
+        """Delete a match and recalculate standings / clear downstream slots as needed."""
+        pass
+
     @abstractmethod
     def get_tournament_fixtures(self, tournament_id: str) -> Dict[str, Any]:
         """Fetch full knockout bracket tree with scores, statuses, winners, and champion."""
@@ -162,7 +213,7 @@ class OrganizerRepositoryInterface(ABC):
     def update_fixture_match(
         self, match_id: str, payload: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """Update match score, declare winner (auto-advancing next round), postpone, or cancel."""
+        """Update match score, status, winner (auto-advancing knockout or recalculating standings)."""
         pass
 
     # Review Desk

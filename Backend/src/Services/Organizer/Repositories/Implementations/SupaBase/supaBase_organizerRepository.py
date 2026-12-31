@@ -300,19 +300,54 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
 
         return removable_ids, updates_list, inserts_list
 
+    def _get_team_slots_by_ids(
+        self,
+        team_ids: List[str],
+        uni_map: Optional[Dict[str, str]] = None,
+        status_by_team: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        unique_ids = list({str(tid) for tid in team_ids if tid})
+        if not unique_ids:
+            return {}
+        if uni_map is None:
+            uni_map = self._get_university_map()
+        t_res = (
+            self.client.table("teams")
+            .select("id, name, short_code, color, university_id")
+            .in_("id", unique_ids)
+            .is_("deleted_at", "null")
+            .execute()
+        )
+        slots: Dict[str, Dict[str, Any]] = {}
+        for t in (t_res.data or []):
+            tid = str(t["id"])
+            slots[tid] = {
+                "id": tid,
+                "name": t["name"],
+                "university": uni_map.get(str(t.get("university_id") or ""), "University"),
+                "code": (t.get("short_code") or t["name"][:3]).upper(),
+                "color": t.get("color") or "#A60E13",
+                "status": (status_by_team or {}).get(tid, "verified"),
+            }
+        return slots
+
     def _get_enrolled_team_slots(
-        self, tournament_id: str, uni_map: Optional[Dict[str, str]] = None
+        self,
+        tournament_id: str,
+        uni_map: Optional[Dict[str, str]] = None,
+        approved_only: bool = False,
     ) -> List[Dict[str, Any]]:
         if uni_map is None:
             uni_map = self._get_university_map()
 
-        tt_res = (
+        tt_query = (
             self.client.table("tournament_teams")
             .select("team_id, approval_status, enrolled_at")
             .eq("tournament_id", tournament_id)
-            .order("enrolled_at")
-            .execute()
         )
+        if approved_only:
+            tt_query = tt_query.eq("approval_status", "APPROVED")
+        tt_res = tt_query.order("enrolled_at").execute()
         team_ids = [str(r["team_id"]) for r in (tt_res.data or [])]
         if not team_ids:
             return []
@@ -323,30 +358,97 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             )
             for r in (tt_res.data or [])
         }
-
-        t_res = (
-            self.client.table("teams")
-            .select("id, name, short_code, color, university_id")
-            .in_("id", team_ids)
-            .is_("deleted_at", "null")
-            .execute()
+        team_slots = self._get_team_slots_by_ids(
+            team_ids, uni_map=uni_map, status_by_team=status_by_team
         )
-        team_rows = {str(t["id"]): t for t in (t_res.data or [])}
+        return [team_slots[tid] for tid in team_ids if tid in team_slots]
 
-        slots: List[Dict[str, Any]] = []
-        for tid in team_ids:
-            t = team_rows.get(tid)
-            if not t:
-                continue
-            slots.append({
-                "id": tid,
-                "name": t["name"],
-                "university": uni_map.get(str(t.get("university_id") or ""), "University"),
-                "code": (t.get("short_code") or t["name"][:3]).upper(),
-                "color": t.get("color") or "#A60E13",
-                "status": status_by_team.get(tid, "verified"),
-            })
-        return slots
+    def _get_approved_enrolled_team_slots(
+        self, tournament_id: str, uni_map: Optional[Dict[str, str]] = None
+    ) -> List[Dict[str, Any]]:
+        return self._get_enrolled_team_slots(
+            tournament_id, uni_map=uni_map, approved_only=True
+        )
+
+    def _get_approved_enrolled_team_ids(self, tournament_id: str) -> set:
+        return {s["id"] for s in self._get_approved_enrolled_team_slots(tournament_id)}
+
+    def _recalculate_group_standings(self, group_id: str) -> None:
+        self.client.rpc(
+            "rpc_recalculate_group_standings",
+            {"p_group_id": str(group_id)},
+        ).execute()
+
+    def _recalculate_tournament_standings(self, tournament_id: str) -> None:
+        self.client.rpc(
+            "rpc_recalculate_tournament_standings",
+            {"p_tournament_id": str(tournament_id)},
+        ).execute()
+
+    def _format_fixture_match(
+        self,
+        m: Dict[str, Any],
+        team_slots: Dict[str, Dict[str, Any]],
+        group_names: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        team_a_id = str(m["team_a_id"]) if m.get("team_a_id") else None
+        team_b_id = str(m["team_b_id"]) if m.get("team_b_id") else None
+        winner_id = str(m["winner_team_id"]) if m.get("winner_team_id") else None
+        winner_slot = None
+        if winner_id and winner_id == team_a_id:
+            winner_slot = "teamA"
+        elif winner_id and winner_id == team_b_id:
+            winner_slot = "teamB"
+
+        raw_status = (m.get("status") or "SCHEDULED").lower()
+        if raw_status == "halftime":
+            raw_status = "live"
+        norm_status = (
+            raw_status
+            if raw_status in ("scheduled", "live", "completed", "postponed", "cancelled")
+            else "scheduled"
+        )
+
+        date_part, start_part = split_iso_date_time(m.get("scheduled_time"))
+        _, end_part = split_iso_date_time(m.get("scheduled_end_time"))
+        gid = str(m["group_id"]) if m.get("group_id") else None
+        m_type = "group" if str(m.get("match_type") or "KNOCKOUT").upper() == "GROUP" else "knockout"
+        r_num = int(m.get("round_number") or 1)
+        m_num = int(m.get("match_number") or 1)
+        b_slot = (
+            int(m["bracket_slot"])
+            if m.get("bracket_slot") is not None
+            else (m_num if m_type == "knockout" else None)
+        )
+
+        return {
+            "matchId": str(m["id"]),
+            "matchType": m_type,
+            "groupId": gid,
+            "groupName": (group_names or {}).get(gid) if gid else None,
+            "roundNumber": r_num,
+            "matchNumber": m_num,
+            "bracketSlot": b_slot,
+            "isThirdPlace": bool(m.get("is_third_place", False)),
+            "stage": m.get("stage") or ((group_names or {}).get(gid) if gid else "Knockout") or "Match",
+            "label": m.get("label") or f"M{m_num}",
+            "teamA": team_slots.get(team_a_id) if team_a_id else None,
+            "teamB": team_slots.get(team_b_id) if team_b_id else None,
+            "placeholderA": m.get("placeholder_team_a") or "TBD",
+            "placeholderB": m.get("placeholder_team_b") or "TBD",
+            "scoreA": int(m.get("score_team_a") or 0),
+            "scoreB": int(m.get("score_team_b") or 0),
+            "penaltyScoreA": int(m["penalty_score_team_a"]) if m.get("penalty_score_team_a") is not None else None,
+            "penaltyScoreB": int(m["penalty_score_team_b"]) if m.get("penalty_score_team_b") is not None else None,
+            "winnerSlot": winner_slot,
+            "winnerTeamId": winner_id,
+            "status": norm_status,
+            "note": m.get("status_note"),
+            "date": date_part,
+            "startTime": start_part,
+            "endTime": end_part,
+            "venue": m.get("venue_text") or "",
+        }
 
     # ------------------------------------------
     # STAFF RBAC
@@ -511,6 +613,9 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                 "showTicketCapacity": bool(item.get("show_ticket_capacity", False)),
                 "fanTicketModalities": _clean_optional_str(item.get("fan_ticket_modalities")),
                 "fanTickets": tickets_by_t.get(tid, []),
+                "pointsWin": int(item["points_win"]) if item.get("points_win") is not None else 3,
+                "pointsDraw": int(item["points_draw"]) if item.get("points_draw") is not None else 1,
+                "pointsLoss": int(item["points_loss"]) if item.get("points_loss") is not None else 0,
                 "collectedFeesEgp": collected_by_t.get(tid, 0),
                 "totalExpectedFeesEgp": max_t * entry_fee,
                 "pendingVerificationsCount": pending_id_count,
@@ -618,6 +723,9 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             "show_fan_tickets": show_fan_tickets,
             "show_ticket_capacity": bool(payload.get("showTicketCapacity", False)),
             "fan_ticket_modalities": fan_ticket_modalities,
+            "points_win": max(0, int(payload.get("pointsWin", 3))),
+            "points_draw": max(0, int(payload.get("pointsDraw", 1))),
+            "points_loss": max(0, int(payload.get("pointsLoss", 0))),
             "category": "MEN",
             "organizer_id": organizer_id if is_valid_uuid(organizer_id) else None,
         }
@@ -754,6 +862,9 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             "showTicketCapacity": bool(row.get("show_ticket_capacity", False)),
             "fanTicketModalities": _clean_optional_str(row.get("fan_ticket_modalities")),
             "fanTickets": fan_tickets,
+            "pointsWin": int(row["points_win"]) if row.get("points_win") is not None else 3,
+            "pointsDraw": int(row["points_draw"]) if row.get("points_draw") is not None else 1,
+            "pointsLoss": int(row["points_loss"]) if row.get("points_loss") is not None else 0,
             "paymentInstructions": row.get("payment_instructions") or "",
             "bracketSize": infer_bracket_size(max_t, row.get("bracket_size")),
             "rules": {
@@ -873,8 +984,24 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
         if "showTicketCapacity" in updates and updates["showTicketCapacity"] is not None:
             db_updates["show_ticket_capacity"] = bool(updates["showTicketCapacity"])
 
+        scoring_rules_changed = False
+        for api_key, db_col, default_val in (
+            ("pointsWin", "points_win", 3),
+            ("pointsDraw", "points_draw", 1),
+            ("pointsLoss", "points_loss", 0),
+        ):
+            if api_key in updates and updates[api_key] is not None:
+                new_val = max(0, int(updates[api_key]))
+                old_val = int(existing[db_col]) if existing.get(db_col) is not None else default_val
+                db_updates[db_col] = new_val
+                if new_val != old_val:
+                    scoring_rules_changed = True
+
         if db_updates:
             self.client.table("tournaments").update(db_updates).eq("id", tournament_id).execute()
+
+        if scoring_rules_changed:
+            self._recalculate_tournament_standings(tournament_id)
 
         # Execute safe in-place fan ticket sync (never deletes sold tiers, never overwrites sold_count)
         if ticket_sync_plan is not None:
@@ -1034,17 +1161,28 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
     def get_tournament_bracket(self, tournament_id: str) -> Dict[str, Any]:
         row = self._get_tournament_row(tournament_id)
         bracket_size = infer_bracket_size(row.get("max_teams") or 8, row.get("bracket_size"))
-        assigned_teams = self._get_enrolled_team_slots(tournament_id)
+        assigned_teams = self._get_approved_enrolled_team_slots(tournament_id)
 
         m_res = (
             self.client.table("matches")
             .select("id, match_number, label, team_a_id, team_b_id")
             .eq("tournament_id", tournament_id)
+            .eq("match_type", "KNOCKOUT")
+            .eq("is_third_place", False)
             .eq("round_number", 1)
             .order("match_number")
             .execute()
         )
         r1_rows = m_res.data or []
+        tp_res = (
+            self.client.table("matches")
+            .select("id")
+            .eq("tournament_id", tournament_id)
+            .eq("match_type", "KNOCKOUT")
+            .eq("is_third_place", True)
+            .limit(1)
+            .execute()
+        )
         _, _, prefix, r1_count = round_config_for_bracket(bracket_size)[0]
 
         by_num = {r.get("match_number"): r for r in r1_rows}
@@ -1062,54 +1200,169 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
         return {
             "tournamentId": tournament_id,
             "bracketSize": bracket_size,
+            "includeThirdPlace": bool(tp_res.data),
             "assignedTeams": assigned_teams,
             "bracketMatches": bracket_matches,
         }
 
     def save_tournament_bracket(
-        self, tournament_id: str, bracket_size: int, bracket_matches: List[Dict[str, Any]]
+        self,
+        tournament_id: str,
+        bracket_size: int,
+        bracket_matches: List[Dict[str, Any]],
+        include_third_place: bool = False,
     ) -> Dict[str, Any]:
         row = self._get_tournament_row(tournament_id)
         venue, pitch = self._extract_venue_pitch(row)
         default_venue = f"{venue} — {pitch}" if (venue and pitch) else venue
+
+        approved_ids = self._get_approved_enrolled_team_ids(tournament_id)
+        for m in bracket_matches:
+            raw_a = m.get("teamAId")
+            raw_b = m.get("teamBId")
+            ta = str(raw_a).strip() if raw_a else None
+            tb = str(raw_b).strip() if raw_b else None
+            if ta and (not is_valid_uuid(ta) or ta not in approved_ids):
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Only approved enrolled teams can be placed in the knockout bracket.",
+                )
+            if tb and (not is_valid_uuid(tb) or tb not in approved_ids):
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Only approved enrolled teams can be placed in the knockout bracket.",
+                )
+            if ta and tb and ta == tb:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Team A and Team B cannot be the same team in a bracket match.",
+                )
+
+        # Fetch existing KNOCKOUT matches ONLY (never touch GROUP matches)
+        existing_res = (
+            self.client.table("matches")
+            .select("id, round_number, match_number, is_third_place, status, team_a_id, team_b_id")
+            .eq("tournament_id", tournament_id)
+            .eq("match_type", "KNOCKOUT")
+            .execute()
+        )
+        existing_rows = existing_res.data or []
+        existing_by_pos: Dict[Tuple[int, int], Dict[str, Any]] = {}
+        existing_tp: Optional[Dict[str, Any]] = None
+        for r in existing_rows:
+            if r.get("is_third_place"):
+                existing_tp = r
+            elif r.get("round_number") and r.get("match_number"):
+                existing_by_pos[(r["round_number"], r["match_number"])] = r
+
+        rounds_cfg = round_config_for_bracket(bracket_size)
+
+        node_ids: Dict[Tuple[int, int], str] = {}
+        for r_num, _, _, m_count in rounds_cfg:
+            for m_num in range(1, m_count + 1):
+                ex = existing_by_pos.get((r_num, m_num))
+                node_ids[(r_num, m_num)] = str(ex["id"]) if ex else str(uuid.uuid4())
+
+        # Check stale main bracket matches (e.g., shrinking 16 -> 8)
+        valid_ids = set(node_ids.values())
+        stale_rows = [r for r in existing_by_pos.values() if str(r["id"]) not in valid_ids]
+        if any(str(r.get("status") or "").upper() == "COMPLETED" for r in stale_rows):
+            raise HTTPException(
+                status_code=http_status.HTTP_409_CONFLICT,
+                detail="Cannot shrink bracket while removed knockout matches are already completed.",
+            )
+        if not include_third_place and existing_tp and str(existing_tp.get("status") or "").upper() == "COMPLETED":
+            raise HTTPException(
+                status_code=http_status.HTTP_409_CONFLICT,
+                detail="Cannot remove a Third Place match that is already completed.",
+            )
+
+        r1_input_by_num = {m["matchNumber"]: m for m in bracket_matches}
+        for m_num in range(1, rounds_cfg[0][3] + 1):
+            ex_r1 = existing_by_pos.get((1, m_num))
+            if ex_r1 and str(ex_r1.get("status") or "").upper() == "COMPLETED":
+                inp = r1_input_by_num.get(m_num, {})
+                new_a = str(inp["teamAId"]).strip() if inp.get("teamAId") else None
+                new_b = str(inp["teamBId"]).strip() if inp.get("teamBId") else None
+                old_a = str(ex_r1["team_a_id"]) if ex_r1.get("team_a_id") else None
+                old_b = str(ex_r1["team_b_id"]) if ex_r1.get("team_b_id") else None
+                if new_a != old_a or new_b != old_b:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_409_CONFLICT,
+                        detail=f"Revert completed match {ex_r1.get('id')} before changing its assigned teams.",
+                    )
 
         # Update bracket_size on tournament
         self.client.table("tournaments").update({"bracket_size": bracket_size}).eq(
             "id", tournament_id
         ).execute()
 
-        # Fetch existing matches for this tournament
-        existing_res = (
-            self.client.table("matches")
-            .select("id, round_number, match_number")
-            .eq("tournament_id", tournament_id)
-            .execute()
-        )
-        existing_by_pos: Dict[Tuple[int, int], str] = {
-            (r["round_number"], r["match_number"]): str(r["id"])
-            for r in (existing_res.data or [])
-            if r.get("round_number") and r.get("match_number")
-        }
-
-        rounds_cfg = round_config_for_bracket(bracket_size)
-
-        # Build from final round backwards so next_match_id exists before inserting children
-        node_ids: Dict[Tuple[int, int], str] = {}
-        for r_num, _, _, m_count in rounds_cfg:
-            for m_num in range(1, m_count + 1):
-                node_ids[(r_num, m_num)] = existing_by_pos.get((r_num, m_num)) or str(uuid.uuid4())
-
-        # Remove matches outside the new bracket structure (e.g. shrinking 16 -> 8)
-        valid_ids = set(node_ids.values())
-        stale_ids = [mid for mid in existing_by_pos.values() if mid not in valid_ids]
+        # Remove stale main bracket matches
+        stale_ids = [str(r["id"]) for r in stale_rows]
         if stale_ids:
             self.client.table("matches").delete().in_("id", stale_ids).execute()
 
-        r1_input_by_num = {m["matchNumber"]: m for m in bracket_matches}
+        # Create/update or remove Third Place match BEFORE semi-finals so loser_next_match_id FK is valid
+        tp_id: Optional[str] = None
+        final_round_num = len(rounds_cfg)
+        if include_third_place:
+            tp_id = str(existing_tp["id"]) if existing_tp else str(uuid.uuid4())
+            if existing_tp:
+                self.client.table("matches").update({
+                    "stage": "Third Place",
+                    "label": "3RD PLACE",
+                    "round_number": final_round_num,
+                    "match_number": 2,
+                    "bracket_slot": 2,
+                    "is_third_place": True,
+                    "match_type": "KNOCKOUT",
+                    "group_id": None,
+                    "placeholder_team_a": "Loser SF 1",
+                    "placeholder_team_b": "Loser SF 2",
+                    "next_match_id": None,
+                    "next_match_slot": None,
+                    "loser_next_match_id": None,
+                    "loser_next_match_slot": None,
+                }).eq("id", tp_id).execute()
+            else:
+                self.client.table("matches").insert({
+                    "id": tp_id,
+                    "tournament_id": tournament_id,
+                    "match_type": "KNOCKOUT",
+                    "group_id": None,
+                    "is_third_place": True,
+                    "stage": "Third Place",
+                    "label": "3RD PLACE",
+                    "round_number": final_round_num,
+                    "match_number": 2,
+                    "bracket_slot": 2,
+                    "status": "SCHEDULED",
+                    "team_a_id": None,
+                    "team_b_id": None,
+                    "placeholder_team_a": "Loser SF 1",
+                    "placeholder_team_b": "Loser SF 2",
+                    "next_match_id": None,
+                    "next_match_slot": None,
+                    "loser_next_match_id": None,
+                    "loser_next_match_slot": None,
+                    "venue_text": default_venue,
+                }).execute()
+        elif existing_tp:
+            # Clear loser_next_match_id references before removing Third Place match
+            (
+                self.client.table("matches")
+                .update({"loser_next_match_id": None, "loser_next_match_slot": None})
+                .eq("tournament_id", tournament_id)
+                .eq("loser_next_match_id", str(existing_tp["id"]))
+                .execute()
+            )
+            self.client.table("matches").delete().eq("id", str(existing_tp["id"])).execute()
 
         # Upsert from final round down to round 1 so FK next_match_id is always valid
+        semi_final_round_num = final_round_num - 1
         for r_num, stage_title, prefix, m_count in reversed(rounds_cfg):
             is_final = prefix == "FINAL"
+            is_semi = r_num == semi_final_round_num and m_count == 2
             for m_num in range(1, m_count + 1):
                 mid = node_ids[(r_num, m_num)]
                 label = "FINAL" if is_final else f"{prefix} {m_num}"
@@ -1121,10 +1374,17 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                     next_match_id = node_ids.get((r_num + 1, parent_m_num))
                     next_match_slot = "TEAM_A" if (m_num % 2 == 1) else "TEAM_B"
 
+                loser_next_match_id = tp_id if (is_semi and include_third_place and tp_id) else None
+                loser_next_match_slot = (
+                    ("TEAM_A" if m_num == 1 else "TEAM_B")
+                    if loser_next_match_id
+                    else None
+                )
+
                 if r_num == 1:
                     inp = r1_input_by_num.get(m_num, {})
-                    team_a_id = inp.get("teamAId") if is_valid_uuid(inp.get("teamAId")) else None
-                    team_b_id = inp.get("teamBId") if is_valid_uuid(inp.get("teamBId")) else None
+                    team_a_id = str(inp["teamAId"]).strip() if inp.get("teamAId") else None
+                    team_b_id = str(inp["teamBId"]).strip() if inp.get("teamBId") else None
                     placeholder_a = "TBD (Seed A)"
                     placeholder_b = "TBD (Seed B)"
                 else:
@@ -1138,12 +1398,18 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                     upd: Dict[str, Any] = {
                         "stage": stage_title,
                         "label": label,
+                        "match_type": "KNOCKOUT",
+                        "group_id": None,
+                        "bracket_slot": m_num,
+                        "is_third_place": False,
                         "next_match_id": next_match_id,
                         "next_match_slot": next_match_slot,
+                        "loser_next_match_id": loser_next_match_id,
+                        "loser_next_match_slot": loser_next_match_slot,
                         "placeholder_team_a": placeholder_a,
                         "placeholder_team_b": placeholder_b,
                     }
-                    if r_num == 1:
+                    if r_num == 1 and str(existing_by_pos[(r_num, m_num)].get("status") or "").upper() != "COMPLETED":
                         upd["team_a_id"] = team_a_id
                         upd["team_b_id"] = team_b_id
                     self.client.table("matches").update(upd).eq("id", mid).execute()
@@ -1151,10 +1417,14 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                     self.client.table("matches").insert({
                         "id": mid,
                         "tournament_id": tournament_id,
+                        "match_type": "KNOCKOUT",
+                        "group_id": None,
+                        "is_third_place": False,
                         "stage": stage_title,
                         "label": label,
                         "round_number": r_num,
                         "match_number": m_num,
+                        "bracket_slot": m_num,
                         "status": "SCHEDULED",
                         "team_a_id": team_a_id,
                         "team_b_id": team_b_id,
@@ -1162,6 +1432,8 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                         "placeholder_team_b": placeholder_b,
                         "next_match_id": next_match_id,
                         "next_match_slot": next_match_slot,
+                        "loser_next_match_id": loser_next_match_id,
+                        "loser_next_match_slot": loser_next_match_slot,
                         "venue_text": default_venue,
                     }).execute()
 
@@ -1178,21 +1450,22 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
         m_res = (
             self.client.table("matches")
             .select(
-                "id, stage, label, round_number, match_number, team_a_id, team_b_id, "
+                "id, match_type, stage, label, round_number, match_number, team_a_id, team_b_id, "
                 "placeholder_team_a, placeholder_team_b, scheduled_time, scheduled_end_time, venue_text"
             )
             .eq("tournament_id", tournament_id)
+            .order("match_type")
             .order("round_number")
             .order("match_number")
             .execute()
         )
         m_rows = m_res.data or []
-
-        # Auto-initialize empty bracket matches if none exist yet
         if not m_rows:
-            b_size = infer_bracket_size(row.get("max_teams") or 8, row.get("bracket_size"))
-            self.save_tournament_bracket(tournament_id, b_size, [])
-            return self.get_tournament_schedule(tournament_id)
+            return {
+                "tournamentId": tournament_id,
+                "defaultVenue": default_venue,
+                "matches": [],
+            }
 
         team_ids = list({
             str(tid)
@@ -1707,22 +1980,712 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
         if not is_valid_uuid(team_id):
             return False
 
+        # Reject unenrollment if team already has COMPLETED matches in this tournament
+        comp_res = (
+            self.client.table("matches")
+            .select("id")
+            .eq("tournament_id", tournament_id)
+            .eq("status", "COMPLETED")
+            .or_(f"team_a_id.eq.{team_id},team_b_id.eq.{team_id}")
+            .limit(1)
+            .execute()
+        )
+        if comp_res.data:
+            raise HTTPException(
+                status_code=http_status.HTTP_409_CONFLICT,
+                detail="Cannot unenroll a team that already has completed matches in this tournament.",
+            )
+
+        # Find affected groups for standings cleanup
+        grp_res = (
+            self.client.table("tournament_groups")
+            .select("id")
+            .eq("tournament_id", tournament_id)
+            .execute()
+        )
+        all_group_ids = [str(g["id"]) for g in (grp_res.data or [])]
+        affected_group_ids: List[str] = []
+        if all_group_ids:
+            gs_res = (
+                self.client.table("group_standings")
+                .select("group_id")
+                .in_("group_id", all_group_ids)
+                .eq("team_id", team_id)
+                .execute()
+            )
+            affected_group_ids = list({str(r["group_id"]) for r in (gs_res.data or [])})
+            if affected_group_ids:
+                (
+                    self.client.table("group_standings")
+                    .delete()
+                    .in_("group_id", affected_group_ids)
+                    .eq("team_id", team_id)
+                    .execute()
+                )
+
+        # Delete unplayed GROUP matches referencing this team
+        (
+            self.client.table("matches")
+            .delete()
+            .eq("tournament_id", tournament_id)
+            .eq("match_type", "GROUP")
+            .or_(f"team_a_id.eq.{team_id},team_b_id.eq.{team_id}")
+            .execute()
+        )
+
+        # Clear unplayed KNOCKOUT bracket slots referencing this team
+        (
+            self.client.table("matches")
+            .update({"team_a_id": None})
+            .eq("tournament_id", tournament_id)
+            .eq("match_type", "KNOCKOUT")
+            .eq("team_a_id", team_id)
+            .neq("status", "COMPLETED")
+            .execute()
+        )
+        (
+            self.client.table("matches")
+            .update({"team_b_id": None})
+            .eq("tournament_id", tournament_id)
+            .eq("match_type", "KNOCKOUT")
+            .eq("team_b_id", team_id)
+            .neq("status", "COMPLETED")
+            .execute()
+        )
+
         self.client.table("tournament_teams").delete().eq("tournament_id", tournament_id).eq(
             "team_id", team_id
         ).execute()
 
-        # Clear any unplayed bracket slots referencing this team
-        self.client.table("matches").update({"team_a_id": None}).eq(
-            "tournament_id", tournament_id
-        ).eq("team_a_id", team_id).eq("status", "SCHEDULED").execute()
-        self.client.table("matches").update({"team_b_id": None}).eq(
-            "tournament_id", tournament_id
-        ).eq("team_b_id", team_id).eq("status", "SCHEDULED").execute()
+        for gid in affected_group_ids:
+            self._recalculate_group_standings(gid)
         return True
 
     # ------------------------------------------
-    # FIXTURES CONTROL (BRACKET RESULTS & WINNER PROGRESSION)
+    # GROUPS & AUTO-CALCULATED STANDINGS
     # ------------------------------------------
+    def get_tournament_groups(self, tournament_id: str) -> Dict[str, Any]:
+        row = self._get_tournament_row(tournament_id)
+        uni_map = self._get_university_map()
+        approved_slots = self._get_approved_enrolled_team_slots(tournament_id, uni_map=uni_map)
+        slot_by_id = {s["id"]: s for s in approved_slots}
+
+        g_res = (
+            self.client.table("tournament_groups")
+            .select("id, name, sort_order")
+            .eq("tournament_id", tournament_id)
+            .order("sort_order")
+            .order("name")
+            .execute()
+        )
+        group_rows = g_res.data or []
+        group_ids = [str(g["id"]) for g in group_rows]
+
+        gs_rows: List[Dict[str, Any]] = []
+        if group_ids:
+            gs_res = (
+                self.client.table("group_standings")
+                .select(
+                    "group_id, team_id, matches_played, wins, draws, losses, "
+                    "goals_for, goals_against, goal_difference, points"
+                )
+                .in_("group_id", group_ids)
+                .execute()
+            )
+            gs_rows = gs_res.data or []
+
+        # Hydrate any teams in standings that weren't in approved_slots (defensive)
+        missing_team_ids = [
+            str(sr["team_id"])
+            for sr in gs_rows
+            if str(sr["team_id"]) not in slot_by_id
+        ]
+        if missing_team_ids:
+            slot_by_id.update(self._get_team_slots_by_ids(missing_team_ids, uni_map=uni_map))
+
+        group_name_by_id = {str(g["id"]): g["name"] for g in group_rows}
+        team_to_group: Dict[str, Tuple[str, str]] = {}
+        rows_by_gid: Dict[str, List[Dict[str, Any]]] = {}
+        team_ids_by_gid: Dict[str, List[str]] = {}
+
+        for sr in gs_rows:
+            gid = str(sr["group_id"])
+            tid = str(sr["team_id"])
+            team_to_group[tid] = (gid, group_name_by_id.get(gid, ""))
+            team_ids_by_gid.setdefault(gid, []).append(tid)
+            tm = slot_by_id.get(tid)
+            if not tm:
+                continue
+            rows_by_gid.setdefault(gid, []).append({
+                "teamId": tid,
+                "teamName": tm["name"],
+                "university": tm["university"],
+                "code": tm["code"],
+                "color": tm["color"],
+                "played": int(sr.get("matches_played") or 0),
+                "won": int(sr.get("wins") or 0),
+                "drawn": int(sr.get("draws") or 0),
+                "lost": int(sr.get("losses") or 0),
+                "scored": int(sr.get("goals_for") or 0),
+                "conceded": int(sr.get("goals_against") or 0),
+                "diff": int(sr.get("goal_difference") or 0),
+                "points": int(sr.get("points") or 0),
+            })
+
+        groups_payload: List[Dict[str, Any]] = []
+        for g in group_rows:
+            gid = str(g["id"])
+            g_rows = rows_by_gid.get(gid, [])
+            g_rows.sort(
+                key=lambda r: (-r["points"], -r["diff"], -r["scored"], r["teamName"].lower())
+            )
+            ranked = [{"rank": idx + 1, **r} for idx, r in enumerate(g_rows)]
+            groups_payload.append({
+                "id": gid,
+                "name": g["name"],
+                "sortOrder": int(g.get("sort_order") or 0),
+                "teamIds": team_ids_by_gid.get(gid, []),
+                "standings": ranked,
+            })
+
+        annotated_approved = []
+        for s in approved_slots:
+            grp_info = team_to_group.get(s["id"])
+            annotated_approved.append({
+                **s,
+                "groupId": grp_info[0] if grp_info else None,
+                "groupName": grp_info[1] if grp_info else None,
+            })
+
+        return {
+            "tournamentId": tournament_id,
+            "tournamentTitle": row["title"],
+            "pointsWin": int(row["points_win"]) if row.get("points_win") is not None else 3,
+            "pointsDraw": int(row["points_draw"]) if row.get("points_draw") is not None else 1,
+            "pointsLoss": int(row["points_loss"]) if row.get("points_loss") is not None else 0,
+            "approvedTeams": annotated_approved,
+            "groups": groups_payload,
+        }
+
+    def create_tournament_group(
+        self, tournament_id: str, payload: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        self._get_tournament_row(tournament_id)
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail="Group name cannot be empty.",
+            )
+
+        existing_res = (
+            self.client.table("tournament_groups")
+            .select("id, name, sort_order")
+            .eq("tournament_id", tournament_id)
+            .execute()
+        )
+        existing_groups = existing_res.data or []
+        if any(str(g["name"]).strip().lower() == name.lower() for g in existing_groups):
+            raise HTTPException(
+                status_code=http_status.HTTP_409_CONFLICT,
+                detail=f"A group named '{name}' already exists in this tournament.",
+            )
+
+        raw_team_ids = payload.get("teamIds") or []
+        team_ids = list(dict.fromkeys(str(t).strip() for t in raw_team_ids if str(t).strip()))
+
+        if team_ids:
+            approved_ids = self._get_approved_enrolled_team_ids(tournament_id)
+            for tid in team_ids:
+                if not is_valid_uuid(tid) or tid not in approved_ids:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_400_BAD_REQUEST,
+                        detail="Only approved enrolled teams can be assigned to a group.",
+                    )
+
+            other_group_ids = [str(g["id"]) for g in existing_groups]
+            if other_group_ids:
+                occ_res = (
+                    self.client.table("group_standings")
+                    .select("team_id, group_id")
+                    .in_("group_id", other_group_ids)
+                    .in_("team_id", team_ids)
+                    .execute()
+                )
+                if occ_res.data:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_409_CONFLICT,
+                        detail="One or more selected teams are already assigned to another group in this tournament.",
+                    )
+
+        group_id = str(uuid.uuid4())
+        sort_order = (
+            int(payload["sortOrder"])
+            if payload.get("sortOrder") is not None
+            else len(existing_groups)
+        )
+        self.client.table("tournament_groups").insert({
+            "id": group_id,
+            "tournament_id": tournament_id,
+            "name": name,
+            "sort_order": sort_order,
+        }).execute()
+
+        if team_ids:
+            self.client.table("group_standings").insert([
+                {"group_id": group_id, "team_id": tid}
+                for tid in team_ids
+            ]).execute()
+
+        return self.get_tournament_groups(tournament_id)
+
+    def update_tournament_group(
+        self, tournament_id: str, group_id: str, updates: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        self._get_tournament_row(tournament_id)
+        if not is_valid_uuid(group_id):
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Group not found")
+
+        all_g_res = (
+            self.client.table("tournament_groups")
+            .select("id, name, sort_order")
+            .eq("tournament_id", tournament_id)
+            .execute()
+        )
+        all_groups = all_g_res.data or []
+        target = next((g for g in all_groups if str(g["id"]) == str(group_id)), None)
+        if not target:
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Group not found")
+
+        grp_updates: Dict[str, Any] = {}
+        if "name" in updates and updates["name"] is not None:
+            new_name = str(updates["name"]).strip()
+            if not new_name:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Group name cannot be empty.",
+                )
+            if any(
+                str(g["id"]) != str(group_id)
+                and str(g["name"]).strip().lower() == new_name.lower()
+                for g in all_groups
+            ):
+                raise HTTPException(
+                    status_code=http_status.HTTP_409_CONFLICT,
+                    detail=f"A group named '{new_name}' already exists in this tournament.",
+                )
+            grp_updates["name"] = new_name
+
+        if "sortOrder" in updates and updates["sortOrder"] is not None:
+            grp_updates["sort_order"] = max(0, int(updates["sortOrder"]))
+
+        recalc_needed = False
+        if "teamIds" in updates and updates["teamIds"] is not None:
+            incoming_ids = list(
+                dict.fromkeys(str(t).strip() for t in updates["teamIds"] if str(t).strip())
+            )
+            approved_ids = self._get_approved_enrolled_team_ids(tournament_id)
+            for tid in incoming_ids:
+                if not is_valid_uuid(tid) or tid not in approved_ids:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_400_BAD_REQUEST,
+                        detail="Only approved enrolled teams can be assigned to a group.",
+                    )
+
+            other_group_ids = [str(g["id"]) for g in all_groups if str(g["id"]) != str(group_id)]
+            if other_group_ids and incoming_ids:
+                occ_res = (
+                    self.client.table("group_standings")
+                    .select("team_id")
+                    .in_("group_id", other_group_ids)
+                    .in_("team_id", incoming_ids)
+                    .execute()
+                )
+                if occ_res.data:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_409_CONFLICT,
+                        detail="One or more selected teams are already assigned to another group in this tournament.",
+                    )
+
+            cur_res = (
+                self.client.table("group_standings")
+                .select("team_id")
+                .eq("group_id", group_id)
+                .execute()
+            )
+            current_ids = {str(r["team_id"]) for r in (cur_res.data or [])}
+            incoming_set = set(incoming_ids)
+            removed_ids = [t for t in current_ids if t not in incoming_set]
+            added_ids = [t for t in incoming_ids if t not in current_ids]
+
+            if removed_ids:
+                # Check whether any removed team has COMPLETED matches in this group
+                or_terms = ",".join(
+                    f"team_a_id.eq.{tid},team_b_id.eq.{tid}" for tid in removed_ids
+                )
+                comp_res = (
+                    self.client.table("matches")
+                    .select("id")
+                    .eq("group_id", group_id)
+                    .eq("status", "COMPLETED")
+                    .or_(or_terms)
+                    .limit(1)
+                    .execute()
+                )
+                if comp_res.data:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_409_CONFLICT,
+                        detail="Cannot remove a team that already has completed matches in this group.",
+                    )
+                # Delete unplayed matches in this group referencing removed teams
+                (
+                    self.client.table("matches")
+                    .delete()
+                    .eq("group_id", group_id)
+                    .or_(or_terms)
+                    .execute()
+                )
+                (
+                    self.client.table("group_standings")
+                    .delete()
+                    .eq("group_id", group_id)
+                    .in_("team_id", removed_ids)
+                    .execute()
+                )
+
+            if added_ids:
+                self.client.table("group_standings").insert([
+                    {"group_id": group_id, "team_id": tid}
+                    for tid in added_ids
+                ]).execute()
+
+            recalc_needed = True
+
+        if grp_updates:
+            self.client.table("tournament_groups").update(grp_updates).eq("id", group_id).execute()
+
+        if recalc_needed:
+            self._recalculate_group_standings(group_id)
+
+        return self.get_tournament_groups(tournament_id)
+
+    def delete_tournament_group(self, tournament_id: str, group_id: str) -> bool:
+        self._get_tournament_row(tournament_id)
+        if not is_valid_uuid(group_id):
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Group not found")
+        res = (
+            self.client.table("tournament_groups")
+            .select("id")
+            .eq("id", group_id)
+            .eq("tournament_id", tournament_id)
+            .limit(1)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Group not found")
+        self.client.table("tournament_groups").delete().eq("id", group_id).eq(
+            "tournament_id", tournament_id
+        ).execute()
+        return True
+
+    # ------------------------------------------
+    # FIXTURES CONTROL & MATCHES CRUD
+    # ------------------------------------------
+    def list_tournament_matches(
+        self,
+        tournament_id: str,
+        match_type: Optional[str] = None,
+        group_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        row = self._get_tournament_row(tournament_id)
+        groups_data = self.get_tournament_groups(tournament_id)
+        group_names = {g["id"]: g["name"] for g in groups_data["groups"]}
+
+        query = (
+            self.client.table("matches")
+            .select("*")
+            .eq("tournament_id", tournament_id)
+        )
+        if match_type:
+            query = query.eq("match_type", match_type.upper())
+        if group_id:
+            if not is_valid_uuid(group_id):
+                return {
+                    "tournamentId": tournament_id,
+                    "tournamentTitle": row["title"],
+                    "sport": row["sport"],
+                    "pointsWin": groups_data["pointsWin"],
+                    "pointsDraw": groups_data["pointsDraw"],
+                    "pointsLoss": groups_data["pointsLoss"],
+                    "approvedTeams": groups_data["approvedTeams"],
+                    "groups": groups_data["groups"],
+                    "matches": [],
+                }
+            query = query.eq("group_id", group_id)
+
+        m_res = (
+            query.order("match_type")
+            .order("round_number")
+            .order("match_number")
+            .order("scheduled_time")
+            .execute()
+        )
+        m_rows = m_res.data or []
+        team_ids = [
+            str(tid)
+            for m in m_rows
+            for tid in (m.get("team_a_id"), m.get("team_b_id"), m.get("winner_team_id"))
+            if tid
+        ]
+        team_slots = self._get_team_slots_by_ids(team_ids)
+        formatted = [
+            self._format_fixture_match(m, team_slots, group_names=group_names)
+            for m in m_rows
+        ]
+
+        return {
+            "tournamentId": tournament_id,
+            "tournamentTitle": row["title"],
+            "sport": row["sport"],
+            "pointsWin": groups_data["pointsWin"],
+            "pointsDraw": groups_data["pointsDraw"],
+            "pointsLoss": groups_data["pointsLoss"],
+            "approvedTeams": groups_data["approvedTeams"],
+            "groups": groups_data["groups"],
+            "matches": formatted,
+        }
+
+    def create_tournament_match(
+        self, tournament_id: str, payload: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        row = self._get_tournament_row(tournament_id)
+        venue, pitch = self._extract_venue_pitch(row)
+        default_venue = f"{venue} — {pitch}" if (venue and pitch) else venue
+
+        m_type_upper = (payload.get("matchType") or "group").upper()
+        if m_type_upper not in ("GROUP", "KNOCKOUT"):
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail="matchType must be 'group' or 'knockout'.",
+            )
+
+        approved_ids = self._get_approved_enrolled_team_ids(tournament_id)
+        team_a_id = _clean_optional_str(payload.get("teamAId"))
+        team_b_id = _clean_optional_str(payload.get("teamBId"))
+
+        if team_a_id and (not is_valid_uuid(team_a_id) or team_a_id not in approved_ids):
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail="Only approved enrolled teams can be assigned to a match.",
+            )
+        if team_b_id and (not is_valid_uuid(team_b_id) or team_b_id not in approved_ids):
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail="Only approved enrolled teams can be assigned to a match.",
+            )
+        if team_a_id and team_b_id and team_a_id == team_b_id:
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail="Team A and Team B must be different teams.",
+            )
+
+        start_iso = parse_iso_datetime(payload.get("date"), payload.get("startTime"))
+        end_iso = parse_iso_datetime(payload.get("date"), payload.get("endTime"))
+        if start_iso and end_iso and end_iso <= start_iso:
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail="Finish time must be after start time.",
+            )
+
+        group_id: Optional[str] = None
+        group_names: Dict[str, str] = {}
+        is_third_place = bool(payload.get("isThirdPlace", False))
+        bracket_slot = payload.get("bracketSlot")
+
+        if m_type_upper == "GROUP":
+            if is_third_place:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Group matches cannot be marked as Third Place.",
+                )
+            raw_gid = _clean_optional_str(payload.get("groupId"))
+            if not raw_gid or not is_valid_uuid(raw_gid):
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Group matches require a valid groupId.",
+                )
+            g_res = (
+                self.client.table("tournament_groups")
+                .select("id, name")
+                .eq("id", raw_gid)
+                .eq("tournament_id", tournament_id)
+                .limit(1)
+                .execute()
+            )
+            if not g_res.data:
+                raise HTTPException(
+                    status_code=http_status.HTTP_404_NOT_FOUND,
+                    detail="Group not found in this tournament.",
+                )
+            group_id = raw_gid
+            group_name = g_res.data[0]["name"]
+            group_names[group_id] = group_name
+
+            if not team_a_id or not team_b_id:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Group matches require two distinct approved teams from that group.",
+                )
+            gs_res = (
+                self.client.table("group_standings")
+                .select("team_id")
+                .eq("group_id", group_id)
+                .in_("team_id", [team_a_id, team_b_id])
+                .execute()
+            )
+            member_ids = {str(r["team_id"]) for r in (gs_res.data or [])}
+            if team_a_id not in member_ids or team_b_id not in member_ids:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Both teams must be assigned to the selected group.",
+                )
+
+            ex_gm = (
+                self.client.table("matches")
+                .select("match_number")
+                .eq("group_id", group_id)
+                .execute()
+            )
+            next_m_num = max((int(r.get("match_number") or 0) for r in (ex_gm.data or [])), default=0) + 1
+            r_num = int(payload.get("roundNumber") or 1)
+            stage_val = _clean_optional_str(payload.get("stage")) or group_name
+            label_val = _clean_optional_str(payload.get("label")) or f"{group_name} · M{next_m_num}"
+            bracket_slot = None
+        else:
+            if _clean_optional_str(payload.get("groupId")):
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Knockout matches cannot belong to a group.",
+                )
+            if is_third_place:
+                tp_res = (
+                    self.client.table("matches")
+                    .select("id")
+                    .eq("tournament_id", tournament_id)
+                    .eq("match_type", "KNOCKOUT")
+                    .eq("is_third_place", True)
+                    .limit(1)
+                    .execute()
+                )
+                if tp_res.data:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_409_CONFLICT,
+                        detail="This tournament already has a Third Place match.",
+                    )
+            r_num = int(payload.get("roundNumber") or 1)
+            ex_ko = (
+                self.client.table("matches")
+                .select("match_number")
+                .eq("tournament_id", tournament_id)
+                .eq("match_type", "KNOCKOUT")
+                .eq("round_number", r_num)
+                .execute()
+            )
+            used_nums = {int(r.get("match_number") or 0) for r in (ex_ko.data or [])}
+            desired_num = int(bracket_slot) if bracket_slot is not None else (max(used_nums, default=0) + 1)
+            if not is_third_place and desired_num in used_nums:
+                desired_num = max(used_nums, default=0) + 1
+            next_m_num = desired_num
+            bracket_slot = int(bracket_slot) if bracket_slot is not None else next_m_num
+            stage_val = _clean_optional_str(payload.get("stage")) or ("Third Place" if is_third_place else f"Knockout Round {r_num}")
+            label_val = _clean_optional_str(payload.get("label")) or ("3RD PLACE" if is_third_place else f"KO {next_m_num}")
+
+        match_id = str(uuid.uuid4())
+        record = {
+            "id": match_id,
+            "tournament_id": tournament_id,
+            "match_type": m_type_upper,
+            "group_id": group_id,
+            "is_third_place": is_third_place,
+            "stage": stage_val,
+            "label": label_val,
+            "round_number": r_num,
+            "match_number": next_m_num,
+            "bracket_slot": bracket_slot,
+            "status": "SCHEDULED",
+            "status_note": _clean_optional_str(payload.get("note")),
+            "team_a_id": team_a_id,
+            "team_b_id": team_b_id,
+            "placeholder_team_a": _clean_optional_str(payload.get("placeholderA")) or "TBD",
+            "placeholder_team_b": _clean_optional_str(payload.get("placeholderB")) or "TBD",
+            "scheduled_time": start_iso,
+            "scheduled_end_time": end_iso,
+            "venue_text": _clean_optional_str(payload.get("venue")) or default_venue,
+        }
+        self.client.table("matches").insert(record).execute()
+
+        team_slots = self._get_team_slots_by_ids(
+            [t for t in (team_a_id, team_b_id) if t]
+        )
+        return self._format_fixture_match(record, team_slots, group_names=group_names)
+
+    def _assert_downstream_not_completed(self, match: Dict[str, Any]) -> None:
+        downstream_ids = [
+            str(mid)
+            for mid in (match.get("next_match_id"), match.get("loser_next_match_id"))
+            if mid
+        ]
+        if not downstream_ids:
+            return
+        res = (
+            self.client.table("matches")
+            .select("id, status, label")
+            .in_("id", downstream_ids)
+            .execute()
+        )
+        for dm in (res.data or []):
+            if str(dm.get("status") or "").upper() == "COMPLETED":
+                raise HTTPException(
+                    status_code=http_status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"Cannot revert or modify this match because downstream match "
+                        f"'{dm.get('label') or dm['id']}' is already completed. Revert it first."
+                    ),
+                )
+
+    def delete_tournament_match(self, match_id: str) -> bool:
+        if not is_valid_uuid(match_id):
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Match not found")
+
+        m_res = (
+            self.client.table("matches")
+            .select("*")
+            .eq("id", match_id)
+            .limit(1)
+            .execute()
+        )
+        if not m_res.data:
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Match not found")
+
+        match = m_res.data[0]
+        match_type_upper = str(match.get("match_type") or "KNOCKOUT").upper()
+        was_completed = str(match.get("status") or "").upper() == "COMPLETED"
+
+        if match_type_upper == "KNOCKOUT":
+            self._assert_downstream_not_completed(match)
+            if match.get("next_match_id") and match.get("next_match_slot"):
+                self._clear_downstream_slot(str(match["next_match_id"]), str(match["next_match_slot"]))
+            if match.get("loser_next_match_id") and match.get("loser_next_match_slot"):
+                self._clear_downstream_slot(
+                    str(match["loser_next_match_id"]), str(match["loser_next_match_slot"])
+                )
+
+        self.client.table("matches").delete().eq("id", match_id).execute()
+
+        if match_type_upper == "GROUP" and was_completed and match.get("group_id"):
+            self._recalculate_group_standings(str(match["group_id"]))
+        return True
+
     def get_tournament_fixtures(self, tournament_id: str) -> Dict[str, Any]:
         row = self._get_tournament_row(tournament_id)
         b_size = infer_bracket_size(row.get("max_teams") or 8, row.get("bracket_size"))
@@ -1731,100 +2694,69 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             self.client.table("matches")
             .select("*")
             .eq("tournament_id", tournament_id)
+            .eq("match_type", "KNOCKOUT")
             .order("round_number")
             .order("match_number")
             .execute()
         )
         m_rows = m_res.data or []
         if not m_rows:
-            self.save_tournament_bracket(tournament_id, b_size, [])
-            return self.get_tournament_fixtures(tournament_id)
+            return {
+                "tournamentId": tournament_id,
+                "tournamentTitle": row["title"],
+                "sport": row["sport"],
+                "bracketSize": b_size,
+                "champion": None,
+                "thirdPlaceMatch": None,
+                "rounds": [],
+            }
 
-        uni_map = self._get_university_map()
-        team_ids = list({
+        team_ids = [
             str(tid)
             for m in m_rows
             for tid in (m.get("team_a_id"), m.get("team_b_id"), m.get("winner_team_id"))
             if tid
-        })
-        team_slots: Dict[str, Dict[str, Any]] = {}
-        if team_ids:
-            t_res = (
-                self.client.table("teams")
-                .select("id, name, short_code, color, university_id")
-                .in_("id", team_ids)
-                .execute()
-            )
-            for t in (t_res.data or []):
-                tid = str(t["id"])
-                team_slots[tid] = {
-                    "id": tid,
-                    "name": t["name"],
-                    "university": uni_map.get(str(t.get("university_id") or ""), "University"),
-                    "code": (t.get("short_code") or t["name"][:3]).upper(),
-                    "color": t.get("color") or "#A60E13",
-                    "status": "verified",
-                }
+        ]
+        team_slots = self._get_team_slots_by_ids(team_ids)
 
         rounds_map: Dict[int, Dict[str, Any]] = {}
         champion = None
+        third_place_match = None
 
         for m in m_rows:
-            r_num = m.get("round_number") or 1
+            formatted = self._format_fixture_match(m, team_slots)
+            if formatted["isThirdPlace"]:
+                third_place_match = formatted
+                continue
+
+            r_num = formatted["roundNumber"]
             if r_num not in rounds_map:
                 rounds_map[r_num] = {
                     "roundNumber": r_num,
-                    "title": m["stage"],
+                    "title": formatted["stage"],
                     "matches": [],
                 }
+            rounds_map[r_num]["matches"].append(formatted)
 
-            team_a_id = str(m["team_a_id"]) if m.get("team_a_id") else None
-            team_b_id = str(m["team_b_id"]) if m.get("team_b_id") else None
-            winner_id = str(m["winner_team_id"]) if m.get("winner_team_id") else None
-            winner_slot = None
-            if winner_id and winner_id == team_a_id:
-                winner_slot = "teamA"
-            elif winner_id and winner_id == team_b_id:
-                winner_slot = "teamB"
+        sorted_rounds = []
+        for k in sorted(rounds_map.keys()):
+            rounds_map[k]["matches"].sort(
+                key=lambda x: (x["bracketSlot"] or 999, x["matchNumber"] or 999, x["matchId"])
+            )
+            sorted_rounds.append(rounds_map[k])
 
-            raw_status = (m.get("status") or "SCHEDULED").lower()
-            norm_status = raw_status if raw_status in ("scheduled", "completed", "postponed", "cancelled") else "scheduled"
+        if sorted_rounds and len(sorted_rounds[-1]["matches"]) == 1:
+            final_m = sorted_rounds[-1]["matches"][0]
+            if final_m["status"] == "completed" and final_m["winnerTeamId"]:
+                champion = team_slots.get(final_m["winnerTeamId"])
 
-            date_part, start_part = split_iso_date_time(m.get("scheduled_time"))
-            _, end_part = split_iso_date_time(m.get("scheduled_end_time"))
-
-            rounds_map[r_num]["matches"].append({
-                "matchId": str(m["id"]),
-                "roundNumber": r_num,
-                "matchNumber": m.get("match_number") or 1,
-                "stage": m["stage"],
-                "label": m.get("label") or f"M{m.get('match_number') or 1}",
-                "teamA": team_slots.get(team_a_id) if team_a_id else None,
-                "teamB": team_slots.get(team_b_id) if team_b_id else None,
-                "placeholderA": m.get("placeholder_team_a") or "TBD",
-                "placeholderB": m.get("placeholder_team_b") or "TBD",
-                "scoreA": m.get("score_team_a") or 0,
-                "scoreB": m.get("score_team_b") or 0,
-                "winnerSlot": winner_slot,
-                "winnerTeamId": winner_id,
-                "status": norm_status,
-                "note": m.get("status_note"),
-                "date": date_part,
-                "startTime": start_part,
-                "endTime": end_part,
-                "venue": m.get("venue_text") or "",
-            })
-
-            if (m.get("label") == "FINAL" or m.get("next_match_id") is None) and norm_status == "completed" and winner_id:
-                champion = team_slots.get(winner_id)
-
-        sorted_rounds = [rounds_map[k] for k in sorted(rounds_map.keys())]
         return {
             "tournamentId": tournament_id,
             "tournamentTitle": row["title"],
             "sport": row["sport"],
             "bracketSize": b_size,
             "champion": champion,
+            "thirdPlaceMatch": third_place_match,
             "rounds": sorted_rounds,
         }
 
@@ -1834,7 +2766,10 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             return
         res = (
             self.client.table("matches")
-            .select("id, team_a_id, team_b_id, winner_team_id, next_match_id, next_match_slot")
+            .select(
+                "id, team_a_id, team_b_id, winner_team_id, next_match_id, next_match_slot, "
+                "loser_next_match_id, loser_next_match_slot"
+            )
             .eq("id", next_match_id)
             .limit(1)
             .execute()
@@ -1850,6 +2785,9 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             upd["winner_team_id"] = None
             upd["status"] = "SCHEDULED"
             self._clear_downstream_slot(parent.get("next_match_id"), parent.get("next_match_slot"))
+            self._clear_downstream_slot(
+                parent.get("loser_next_match_id"), parent.get("loser_next_match_slot")
+            )
 
         self.client.table("matches").update(upd).eq("id", next_match_id).execute()
 
@@ -1871,39 +2809,270 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
 
         match = m_res.data[0]
         tournament_id = str(match["tournament_id"])
-        status_upper = (payload.get("status") or "scheduled").upper()
-        winner_slot = payload.get("winnerSlot")
+        match_type_upper = str(match.get("match_type") or "KNOCKOUT").upper()
+        was_completed = str(match.get("status") or "").upper() == "COMPLETED"
+        old_winner_id = str(match["winner_team_id"]) if match.get("winner_team_id") else None
+        old_team_a = str(match["team_a_id"]) if match.get("team_a_id") else None
+        old_team_b = str(match["team_b_id"]) if match.get("team_b_id") else None
 
-        winner_team_id = None
-        if status_upper == "COMPLETED" and winner_slot:
-            winner_team_id = match.get("team_a_id") if winner_slot == "teamA" else match.get("team_b_id")
-            if not winner_team_id:
+        status_upper = (
+            payload["status"].upper()
+            if payload.get("status")
+            else str(match.get("status") or "SCHEDULED").upper()
+        )
+        if status_upper not in ("SCHEDULED", "LIVE", "HALFTIME", "COMPLETED", "POSTPONED", "CANCELLED"):
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid match status '{status_upper}'.",
+            )
+
+        # Optional team updates (strictly APPROVED enrolled teams only)
+        eff_team_a = old_team_a
+        eff_team_b = old_team_b
+        teams_changed = False
+        if "teamAId" in payload:
+            eff_team_a = _clean_optional_str(payload.get("teamAId"))
+            if eff_team_a != old_team_a:
+                teams_changed = True
+        if "teamBId" in payload:
+            eff_team_b = _clean_optional_str(payload.get("teamBId"))
+            if eff_team_b != old_team_b:
+                teams_changed = True
+
+        if teams_changed:
+            if was_completed and status_upper == "COMPLETED":
+                raise HTTPException(
+                    status_code=http_status.HTTP_409_CONFLICT,
+                    detail="Revert the completed match before changing assigned teams.",
+                )
+            approved_ids = self._get_approved_enrolled_team_ids(tournament_id)
+            if eff_team_a and (not is_valid_uuid(eff_team_a) or eff_team_a not in approved_ids):
                 raise HTTPException(
                     status_code=http_status.HTTP_400_BAD_REQUEST,
-                    detail="Cannot declare winner for an empty team slot",
+                    detail="Only approved enrolled teams can be assigned to a match.",
                 )
+            if eff_team_b and (not is_valid_uuid(eff_team_b) or eff_team_b not in approved_ids):
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Only approved enrolled teams can be assigned to a match.",
+                )
+            if eff_team_a and eff_team_b and eff_team_a == eff_team_b:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Team A and Team B must be different teams.",
+                )
+            if match_type_upper == "GROUP":
+                if not eff_team_a or not eff_team_b:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_400_BAD_REQUEST,
+                        detail="Group matches require two teams assigned to the group.",
+                    )
+                gs_res = (
+                    self.client.table("group_standings")
+                    .select("team_id")
+                    .eq("group_id", str(match["group_id"]))
+                    .in_("team_id", [eff_team_a, eff_team_b])
+                    .execute()
+                )
+                member_ids = {str(r["team_id"]) for r in (gs_res.data or [])}
+                if eff_team_a not in member_ids or eff_team_b not in member_ids:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_400_BAD_REQUEST,
+                        detail="Both teams must belong to the match's group.",
+                    )
 
-        self.client.table("matches").update({
-            "score_team_a": max(0, int(payload.get("scoreA", 0))),
-            "score_team_b": max(0, int(payload.get("scoreB", 0))),
+        # Score validation
+        if status_upper == "COMPLETED":
+            if not eff_team_a or not eff_team_b:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Cannot complete a match without both teams assigned.",
+                )
+            if not was_completed and ("scoreA" not in payload or "scoreB" not in payload):
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Both scoreA and scoreB are required when marking a match as completed.",
+                )
+            raw_a = payload["scoreA"] if "scoreA" in payload else match.get("score_team_a")
+            raw_b = payload["scoreB"] if "scoreB" in payload else match.get("score_team_b")
+            if raw_a is None or raw_b is None or int(raw_a) < 0 or int(raw_b) < 0:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Completed matches require non-null, non-negative integer scores.",
+                )
+            score_a = int(raw_a)
+            score_b = int(raw_b)
+        else:
+            raw_a = payload.get("scoreA") if "scoreA" in payload else match.get("score_team_a")
+            raw_b = payload.get("scoreB") if "scoreB" in payload else match.get("score_team_b")
+            if (raw_a is not None and int(raw_a) < 0) or (raw_b is not None and int(raw_b) < 0):
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Match scores cannot be negative.",
+                )
+            score_a = int(raw_a) if raw_a is not None else 0
+            score_b = int(raw_b) if raw_b is not None else 0
+
+        # Winner & tiebreaker resolution
+        winner_team_id: Optional[str] = None
+        loser_team_id: Optional[str] = None
+        if status_upper == "COMPLETED":
+            explicit_winner: Optional[str] = None
+            winner_slot = payload.get("winnerSlot")
+            winner_tid_in = _clean_optional_str(payload.get("winnerTeamId"))
+
+            if winner_slot == "teamA":
+                explicit_winner = eff_team_a
+            elif winner_slot == "teamB":
+                explicit_winner = eff_team_b
+            if winner_tid_in:
+                if winner_tid_in not in (eff_team_a, eff_team_b):
+                    raise HTTPException(
+                        status_code=http_status.HTTP_400_BAD_REQUEST,
+                        detail="winnerTeamId must match one of the teams in this match.",
+                    )
+                if explicit_winner and explicit_winner != winner_tid_in:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_400_BAD_REQUEST,
+                        detail="winnerSlot and winnerTeamId do not match.",
+                    )
+                explicit_winner = winner_tid_in
+
+            if match_type_upper == "KNOCKOUT":
+                if score_a > score_b:
+                    if explicit_winner and explicit_winner != eff_team_a:
+                        raise HTTPException(
+                            status_code=http_status.HTTP_400_BAD_REQUEST,
+                            detail="Winner must match the higher-scoring team.",
+                        )
+                    winner_team_id = eff_team_a
+                    loser_team_id = eff_team_b
+                elif score_b > score_a:
+                    if explicit_winner and explicit_winner != eff_team_b:
+                        raise HTTPException(
+                            status_code=http_status.HTTP_400_BAD_REQUEST,
+                            detail="Winner must match the higher-scoring team.",
+                        )
+                    winner_team_id = eff_team_b
+                    loser_team_id = eff_team_a
+                else:
+                    if not explicit_winner:
+                        raise HTTPException(
+                            status_code=http_status.HTTP_400_BAD_REQUEST,
+                            detail="Drawn knockout matches require selecting an advancing winner (winnerSlot or winnerTeamId).",
+                        )
+                    winner_team_id = explicit_winner
+                    loser_team_id = eff_team_b if winner_team_id == eff_team_a else eff_team_a
+            else:
+                if score_a > score_b:
+                    winner_team_id = eff_team_a
+                elif score_b > score_a:
+                    winner_team_id = eff_team_b
+                else:
+                    winner_team_id = None
+
+        # Protect downstream completed knockout matches before reverting or changing winner
+        if match_type_upper == "KNOCKOUT" and was_completed and (
+            status_upper != "COMPLETED" or winner_team_id != old_winner_id
+        ):
+            self._assert_downstream_not_completed(match)
+
+        upd: Dict[str, Any] = {
+            "score_team_a": score_a,
+            "score_team_b": score_b,
             "status": status_upper,
             "winner_team_id": winner_team_id,
-            "status_note": payload.get("note"),
-        }).eq("id", match_id).execute()
+        }
+        if "note" in payload:
+            upd["status_note"] = _clean_optional_str(payload.get("note"))
+        if "penaltyScoreA" in payload:
+            upd["penalty_score_team_a"] = payload.get("penaltyScoreA")
+        elif status_upper != "COMPLETED":
+            upd["penalty_score_team_a"] = None
+        if "penaltyScoreB" in payload:
+            upd["penalty_score_team_b"] = payload.get("penaltyScoreB")
+        elif status_upper != "COMPLETED":
+            upd["penalty_score_team_b"] = None
+        if teams_changed:
+            upd["team_a_id"] = eff_team_a
+            upd["team_b_id"] = eff_team_b
+        if any(k in payload for k in ("date", "startTime", "endTime")):
+            cur_date, cur_start = split_iso_date_time(match.get("scheduled_time"))
+            _, cur_end = split_iso_date_time(match.get("scheduled_end_time"))
+            new_date = payload["date"] if "date" in payload else cur_date
+            new_start = payload["startTime"] if "startTime" in payload else cur_start
+            new_end = payload["endTime"] if "endTime" in payload else cur_end
+            start_iso = parse_iso_datetime(new_date, new_start)
+            end_iso = parse_iso_datetime(new_date, new_end)
+            if start_iso and end_iso and end_iso <= start_iso:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Finish time must be after start time.",
+                )
+            upd["scheduled_time"] = start_iso
+            upd["scheduled_end_time"] = end_iso
+        if "venue" in payload:
+            upd["venue_text"] = (payload.get("venue") or "").strip()
 
-        # Advance winner to next round or clear downstream slot
-        next_match_id = match.get("next_match_id")
-        next_match_slot = match.get("next_match_slot")
-        if next_match_id and next_match_slot:
-            if status_upper == "COMPLETED" and winner_team_id:
-                slot_col = "team_a_id" if next_match_slot == "TEAM_A" else "team_b_id"
-                self.client.table("matches").update({slot_col: winner_team_id}).eq(
-                    "id", next_match_id
-                ).execute()
-            else:
-                self._clear_downstream_slot(str(next_match_id), str(next_match_slot))
+        self.client.table("matches").update(upd).eq("id", match_id).execute()
 
-        return self.get_tournament_fixtures(tournament_id)
+        # Post-update propagation
+        if match_type_upper == "KNOCKOUT":
+            next_match_id = match.get("next_match_id")
+            next_match_slot = match.get("next_match_slot")
+            if next_match_id and next_match_slot:
+                if status_upper == "COMPLETED" and winner_team_id:
+                    slot_col = "team_a_id" if next_match_slot == "TEAM_A" else "team_b_id"
+                    self.client.table("matches").update({slot_col: winner_team_id}).eq(
+                        "id", next_match_id
+                    ).execute()
+                else:
+                    self._clear_downstream_slot(str(next_match_id), str(next_match_slot))
+
+            loser_next_id = match.get("loser_next_match_id")
+            loser_next_slot = match.get("loser_next_match_slot")
+            if loser_next_id and loser_next_slot:
+                if status_upper == "COMPLETED" and loser_team_id:
+                    slot_col = "team_a_id" if loser_next_slot == "TEAM_A" else "team_b_id"
+                    self.client.table("matches").update({slot_col: loser_team_id}).eq(
+                        "id", loser_next_id
+                    ).execute()
+                else:
+                    self._clear_downstream_slot(str(loser_next_id), str(loser_next_slot))
+        elif match_type_upper == "GROUP" and (was_completed or status_upper == "COMPLETED"):
+            if match.get("group_id"):
+                self._recalculate_group_standings(str(match["group_id"]))
+
+        fixtures = self.get_tournament_fixtures(tournament_id)
+        refreshed_res = (
+            self.client.table("matches").select("*").eq("id", match_id).limit(1).execute()
+        )
+        if refreshed_res.data:
+            refreshed_row = refreshed_res.data[0]
+            team_slots = self._get_team_slots_by_ids([
+                str(tid)
+                for tid in (
+                    refreshed_row.get("team_a_id"),
+                    refreshed_row.get("team_b_id"),
+                    refreshed_row.get("winner_team_id"),
+                )
+                if tid
+            ])
+            group_names: Dict[str, str] = {}
+            if refreshed_row.get("group_id"):
+                gr = (
+                    self.client.table("tournament_groups")
+                    .select("id, name")
+                    .eq("id", str(refreshed_row["group_id"]))
+                    .limit(1)
+                    .execute()
+                )
+                if gr.data:
+                    group_names[str(gr.data[0]["id"])] = gr.data[0]["name"]
+            fixtures["updatedMatch"] = self._format_fixture_match(
+                refreshed_row, team_slots, group_names=group_names
+            )
+        return fixtures
 
     # ------------------------------------------
     # REVIEW DESK (PLAYER ACCREDITATION & TEAM PAYMENTS)

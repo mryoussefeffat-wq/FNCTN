@@ -95,7 +95,8 @@ export interface MatchScheduleEntry {
   venue: string
 }
 
-export type FixtureMatchStatus = "scheduled" | "completed" | "postponed" | "cancelled"
+export type FixtureMatchStatus = "scheduled" | "live" | "completed" | "postponed" | "cancelled"
+export type MatchType = "group" | "knockout"
 
 export interface FixtureMatchResult {
   matchId: string
@@ -129,6 +130,10 @@ export interface CommitteeTournament {
   showTicketCapacity?: boolean
   fanTicketModalities?: string | null
   fanTickets?: OrganizerFanTicketTier[]
+  pointsWin?: number
+  pointsDraw?: number
+  pointsLoss?: number
+  includeThirdPlace?: boolean
   paymentInstructions: string
   rules: TournamentRules
   fanServices: OrganizerFanService[]

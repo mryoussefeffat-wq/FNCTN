@@ -1,6 +1,6 @@
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom"
+import { Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom"
 import LandingPage from "./components/LandingPage"
-import PublicTournamentSchedulePage from "./components/PublicTournamentSchedulePage"
+import MatchCenterPage from "./components/MatchCenterPage"
 import AthleteSignUp from "./components/AthleteSignUp"
 import AthleteOnboarding from "./components/AthleteOnboarding"
 import { Phone } from "./components/PhoneLayout"
@@ -42,7 +42,10 @@ function LandingRoute() {
         }
       }}
       onFollowScore={(tournamentId) => {
-        navigate(`/tournaments/${tournamentId}/schedule`)
+        navigate(`/scores?tournament=${encodeURIComponent(tournamentId)}`)
+      }}
+      onOpenScores={() => {
+        navigate("/scores")
       }}
       onOpenOrganizerPortal={() => {
         if (user?.activePortal === "staff") {
@@ -129,12 +132,27 @@ function StaffPortalRoute() {
   )
 }
 
+function LegacyScheduleRedirect() {
+  const { tournamentId } = useParams<{ tournamentId: string }>()
+  return (
+    <Navigate
+      to={
+        tournamentId
+          ? `/scores?tournament=${encodeURIComponent(tournamentId)}`
+          : "/scores"
+      }
+      replace
+    />
+  )
+}
+
 export default function App() {
   return (
     <Routes>
-      {/* Public Landing & Tournament Schedule/Scores */}
+      {/* Public Landing & Match Center (/scores) */}
       <Route path="/" element={<LandingRoute />} />
-      <Route path="/tournaments/:tournamentId/schedule" element={<PublicTournamentSchedulePage />} />
+      <Route path="/scores" element={<MatchCenterPage />} />
+      <Route path="/tournaments/:tournamentId/schedule" element={<LegacyScheduleRedirect />} />
 
       {/* Unified Config-Driven Portal Logins */}
       <Route path="/login" element={<Navigate to={PORTALS.athlete.loginPath} replace />} />

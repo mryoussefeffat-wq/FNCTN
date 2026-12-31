@@ -8,8 +8,12 @@ from fastapi import APIRouter, Depends, Query, status
 from Organizer.Controllers.organizerController import (
     add_team_players,
     clear_featured_tournament,
+    create_group,
+    create_match,
     create_team,
     create_tournament,
+    delete_group,
+    delete_match,
     delete_team,
     delete_tournament,
     end_match,
@@ -18,11 +22,13 @@ from Organizer.Controllers.organizerController import (
     get_dashboard,
     get_enrollments,
     get_fixtures,
+    get_groups,
     get_live_match,
     get_schedule,
     get_setup,
     get_team_roster,
     get_verification_desk,
+    list_matches,
     list_teams,
     list_tournaments,
     list_university_players,
@@ -37,6 +43,7 @@ from Organizer.Controllers.organizerController import (
     set_tournament_visibility,
     unenroll_team,
     update_fixture_match,
+    update_group,
     update_match_clock,
     update_roll_call,
     update_setup,
@@ -55,13 +62,17 @@ from Organizer.Repositories.Interfaces.organizerRepositoryInterface import (
 from Organizer.Schemas.organizerSchemas import (
     AddTeamPlayersPayload,
     CreateOrganizerTeamPayload,
+    CreateTournamentGroupPayload,
+    CreateTournamentMatchPayload,
     CreateTournamentPayload,
     EndMatchPayload,
     EnrollTeamPayload,
+    FixtureMatchSchema,
     LiveMatchControllerState,
     MatchClockUpdatePayload,
     MatchScoreEventPayload,
     MatchScoreEventResponse,
+    MatchTypeEnum,
     OrganizerDashboardResponse,
     OrganizerManagedTeamSchema,
     PaymentReviewPayload,
@@ -76,12 +87,15 @@ from Organizer.Schemas.organizerSchemas import (
     TournamentEnrollmentsResponse,
     TournamentFeaturedResponse,
     TournamentFixturesResponse,
+    TournamentGroupsResponse,
+    TournamentMatchesListResponse,
     TournamentScheduleResponse,
     TournamentSetupData,
     TournamentVisibilityPayload,
     TournamentVisibilityResponse,
     UniversityPlayersResponse,
     UpdateFixtureMatchPayload,
+    UpdateTournamentGroupPayload,
     UpdateTournamentSetupPayload,
     VerificationDeskResponse,
 )
@@ -456,8 +470,114 @@ async def unenroll_team_endpoint(
 
 
 # ==========================================
-# 5. FIXTURES CONTROL (SIMPLIFIED BRACKET CONTROL)
+# 4B. GROUPS & AUTO-CALCULATED STANDINGS
 # ==========================================
+@router.get(
+    "/tournaments/{tournament_id}/groups",
+    response_model=TournamentGroupsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get tournament groups, approved enrolled teams, and auto-calculated standings",
+)
+async def get_tournament_groups_endpoint(
+    tournament_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return get_groups(tournament_id, repo)
+
+
+@router.post(
+    "/tournaments/{tournament_id}/groups",
+    response_model=TournamentGroupsResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a group and assign approved enrolled teams",
+)
+async def create_tournament_group_endpoint(
+    tournament_id: str,
+    payload: CreateTournamentGroupPayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return create_group(tournament_id, payload, repo)
+
+
+@router.put(
+    "/tournaments/{tournament_id}/groups/{group_id}",
+    response_model=TournamentGroupsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update group metadata and approved team membership",
+)
+async def update_tournament_group_endpoint(
+    tournament_id: str,
+    group_id: str,
+    payload: UpdateTournamentGroupPayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return update_group(tournament_id, group_id, payload, repo)
+
+
+@router.delete(
+    "/tournaments/{tournament_id}/groups/{group_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Delete a tournament group (cascades its group matches and standings)",
+)
+async def delete_tournament_group_endpoint(
+    tournament_id: str,
+    group_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return delete_group(tournament_id, group_id, repo)
+
+
+# ==========================================
+# 5. FIXTURES CONTROL & MATCHES CRUD
+# ==========================================
+@router.get(
+    "/tournaments/{tournament_id}/matches",
+    response_model=TournamentMatchesListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List group and/or knockout matches for a tournament",
+)
+async def list_tournament_matches_endpoint(
+    tournament_id: str,
+    match_type: Optional[MatchTypeEnum] = Query(default=None),
+    group_id: Optional[str] = Query(default=None),
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return list_matches(tournament_id, match_type, group_id, repo)
+
+
+@router.post(
+    "/tournaments/{tournament_id}/matches",
+    response_model=FixtureMatchSchema,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a group or knockout match using approved enrolled teams only",
+)
+async def create_tournament_match_endpoint(
+    tournament_id: str,
+    payload: CreateTournamentMatchPayload,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return create_match(tournament_id, payload, repo)
+
+
+@router.delete(
+    "/matches/{match_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Delete a match and recalculate group standings / clear downstream slots",
+)
+async def delete_tournament_match_endpoint(
+    match_id: str,
+    _staff_id: str = Depends(require_staff_role),
+    repo: OrganizerRepositoryInterface = Depends(get_organizer_repo),
+):
+    return delete_match(match_id, repo)
+
+
 @router.get(
     "/tournaments/{tournament_id}/fixtures",
     response_model=TournamentFixturesResponse,
@@ -476,7 +596,7 @@ async def get_tournament_fixtures_endpoint(
     "/matches/{match_id}",
     response_model=TournamentFixturesResponse,
     status_code=status.HTTP_200_OK,
-    summary="Update match score, declare winner (auto-advances next round), postpone, or cancel",
+    summary="Update match score, status, winner (auto-advances knockout or recalculates standings)",
 )
 async def update_fixture_match_endpoint(
     match_id: str,

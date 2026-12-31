@@ -13,6 +13,8 @@ import type {
   FeaturedTournamentItem,
   LandingShowcaseResponse,
   MailingListSubscribeResponse,
+  PublicMatchCenterResponse,
+  PublicMatchStatusBucket,
   PublicTournamentScheduleResponse,
 } from "../types/api"
 
@@ -50,6 +52,33 @@ export async function fetchPublicTournamentSchedule(
       bypassCache: true,
     },
   )
+}
+
+export async function fetchPublicMatchCenter(
+  params?: {
+    tournamentId?: string | null
+    status?: PublicMatchStatusBucket | null
+  },
+  bypassCache = false,
+): Promise<PublicMatchCenterResponse> {
+  const qs = new URLSearchParams()
+  if (params?.tournamentId) {
+    qs.set("tournament_id", params.tournamentId)
+  }
+  if (params?.status) {
+    qs.set("status", params.status)
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : ""
+  const cacheTags = ["public", "scores"]
+  if (params?.tournamentId) {
+    cacheTags.push(params.tournamentId)
+  }
+  return apiClient.get<PublicMatchCenterResponse>(`/public/scores${suffix}`, {
+    cacheTier: "TIER_A",
+    cacheTags,
+    skipAuth: true,
+    bypassCache,
+  })
 }
 
 export async function subscribeToMailingList(

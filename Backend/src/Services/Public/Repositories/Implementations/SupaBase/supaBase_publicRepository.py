@@ -62,6 +62,8 @@ def _map_match_status(raw: Optional[str]) -> str:
     upper = str(raw or "SCHEDULED").upper()
     if upper == "LIVE":
         return "live"
+    if upper == "HALFTIME":
+        return "halftime"
     if upper == "COMPLETED":
         return "completed"
     if upper == "POSTPONED":
@@ -69,6 +71,18 @@ def _map_match_status(raw: Optional[str]) -> str:
     if upper == "CANCELLED":
         return "cancelled"
     return "scheduled"
+
+
+def _map_public_match_bucket(raw: Optional[str]) -> Optional[str]:
+    """Map DB match_status enum to public Match Center bucket (None excludes CANCELLED)."""
+    upper = str(raw or "SCHEDULED").upper()
+    if upper == "CANCELLED":
+        return None
+    if upper in ("LIVE", "HALFTIME"):
+        return "ongoing"
+    if upper == "COMPLETED":
+        return "past"
+    return "upcoming"
 
 
 class SupaBasePublicRepository(PublicRepositoryInterface):
@@ -324,10 +338,11 @@ class SupaBasePublicRepository(PublicRepositoryInterface):
                 self.client.table("matches")
                 .select(
                     "id, round_number, match_number, stage, label, team_a_id, team_b_id, "
-                    "placeholder_team_a, placeholder_team_b, score_a, score_b, "
+                    "placeholder_team_a, placeholder_team_b, score_team_a, score_team_b, "
                     "winner_team_id, status, status_note, scheduled_time, scheduled_end_time, venue_text"
                 )
                 .eq("tournament_id", str(tournament_id))
+                .neq("status", "CANCELLED")
                 .order("round_number")
                 .order("match_number")
                 .execute()
@@ -388,6 +403,8 @@ class SupaBasePublicRepository(PublicRepositoryInterface):
                 date_str, start_t = _split_iso_date_time(m.get("scheduled_time"))
                 _, end_t = _split_iso_date_time(m.get("scheduled_end_time"))
                 m_status = _map_match_status(m.get("status"))
+                if m_status == "halftime":
+                    m_status = "live"
 
                 if r_num == max_round and m_status == "completed" and winner_id:
                     champion = teams_map.get(winner_id)
@@ -405,8 +422,8 @@ class SupaBasePublicRepository(PublicRepositoryInterface):
                     "teamB": team_b,
                     "placeholderA": _clean_optional_str(m.get("placeholder_team_a")) or "TBD",
                     "placeholderB": _clean_optional_str(m.get("placeholder_team_b")) or "TBD",
-                    "scoreA": int(m.get("score_a") or 0),
-                    "scoreB": int(m.get("score_b") or 0),
+                    "scoreA": int(m.get("score_team_a") or 0),
+                    "scoreB": int(m.get("score_team_b") or 0),
                     "winnerSlot": winner_slot,
                     "status": m_status,
                     "note": _clean_optional_str(m.get("status_note")),
@@ -433,6 +450,368 @@ class SupaBasePublicRepository(PublicRepositoryInterface):
             raise HTTPException(
                 status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Public tournament schedule is temporarily unavailable.",
+            )
+
+    def _hydrate_teams_map(self, team_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+        if not team_ids:
+            return {}
+        tm_res = (
+            self.client.table("teams")
+            .select("id, name, short_code, color, universities(name)")
+            .in_("id", team_ids)
+            .is_("deleted_at", "null")
+            .execute()
+        )
+        teams_map: Dict[str, Dict[str, Any]] = {}
+        for tm in (tm_res.data or []):
+            uni_obj = tm.get("universities")
+            uni_name = (
+                _clean_optional_str(uni_obj.get("name"))
+                if isinstance(uni_obj, dict)
+                else None
+            ) or "University"
+            teams_map[str(tm["id"])] = {
+                "id": str(tm["id"]),
+                "name": tm["name"],
+                "university": uni_name,
+                "code": (tm.get("short_code") or tm["name"][:3]).upper(),
+                "color": tm.get("color") or "#A60E13",
+            }
+        return teams_map
+
+    def get_public_match_center(
+        self,
+        tournament_id: Optional[str] = None,
+        status_filter: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Fetch public Match Center payload strictly scoped to published non-deleted tournaments.
+
+        Returns None when a specific `tournament_id` is requested and is invalid, draft, or deleted.
+        """
+        if tournament_id is not None and not _is_valid_uuid(tournament_id):
+            return None
+
+        try:
+            t_res = (
+                self.client.table("tournaments")
+                .select(
+                    "id, title, sport, status, start_date, end_date, "
+                    "venue_name, pitch_name, city, venue_details, "
+                    "points_win, points_draw, points_loss, is_featured, created_at"
+                )
+                .eq("is_published", True)
+                .is_("deleted_at", "null")
+                .order("is_featured", desc=True)
+                .order("start_date", desc=False)
+                .order("created_at", desc=True)
+                .execute()
+            )
+            pub_tournaments = t_res.data or []
+            t_by_id = {str(r["id"]): r for r in pub_tournaments}
+
+            if tournament_id is not None and str(tournament_id) not in t_by_id:
+                return None
+
+            pub_ids = list(t_by_id.keys())
+            if not pub_ids:
+                return {
+                    "tournaments": [],
+                    "selectedTournament": None,
+                    "matches": [],
+                    "standings": [],
+                    "bracket": None,
+                    "hasOngoingMatches": False,
+                }
+
+            # Fetch groups for all published tournaments (for selector metadata + standings)
+            grp_res = (
+                self.client.table("tournament_groups")
+                .select("id, tournament_id, name, sort_order")
+                .in_("tournament_id", pub_ids)
+                .order("sort_order")
+                .order("name")
+                .execute()
+            )
+            all_groups = grp_res.data or []
+            groups_by_t: Dict[str, List[Dict[str, Any]]] = {}
+            group_name_by_id: Dict[str, str] = {}
+            for g in all_groups:
+                gid = str(g["id"])
+                tid = str(g["tournament_id"])
+                groups_by_t.setdefault(tid, []).append(g)
+                group_name_by_id[gid] = g["name"]
+
+            # Fetch non-cancelled matches for scoped tournaments
+            scope_t_ids = [str(tournament_id)] if tournament_id is not None else pub_ids
+            m_res = (
+                self.client.table("matches")
+                .select(
+                    "id, tournament_id, group_id, match_type, stage, label, "
+                    "round_number, match_number, bracket_slot, is_third_place, "
+                    "status, status_note, team_a_id, team_b_id, "
+                    "placeholder_team_a, placeholder_team_b, "
+                    "score_team_a, score_team_b, penalty_score_team_a, penalty_score_team_b, "
+                    "winner_team_id, next_match_id, next_match_slot, "
+                    "scheduled_time, scheduled_end_time, venue_text"
+                )
+                .in_("tournament_id", scope_t_ids)
+                .neq("status", "CANCELLED")
+                .order("scheduled_time", desc=False)
+                .order("round_number", desc=False)
+                .order("match_number", desc=False)
+                .execute()
+            )
+            m_rows = m_res.data or []
+
+            # Also check which published tournaments have knockout matches for dropdown metadata
+            knockout_t_ids = set()
+            if tournament_id is None:
+                for m in m_rows:
+                    if str(m.get("match_type") or "KNOCKOUT").upper() == "KNOCKOUT":
+                        knockout_t_ids.add(str(m["tournament_id"]))
+            else:
+                ko_res = (
+                    self.client.table("matches")
+                    .select("tournament_id")
+                    .in_("tournament_id", pub_ids)
+                    .eq("match_type", "KNOCKOUT")
+                    .neq("status", "CANCELLED")
+                    .execute()
+                )
+                for row in (ko_res.data or []):
+                    knockout_t_ids.add(str(row["tournament_id"]))
+
+            # Fetch standings rows if single-tournament mode and groups exist
+            selected_groups = groups_by_t.get(str(tournament_id), []) if tournament_id else []
+            standing_rows: List[Dict[str, Any]] = []
+            if selected_groups:
+                gs_res = (
+                    self.client.table("group_standings")
+                    .select(
+                        "group_id, team_id, matches_played, wins, draws, losses, "
+                        "goals_for, goals_against, goal_difference, points"
+                    )
+                    .in_("group_id", [str(g["id"]) for g in selected_groups])
+                    .execute()
+                )
+                standing_rows = gs_res.data or []
+
+            # Batch hydrate all referenced teams once
+            team_ids = set()
+            for m in m_rows:
+                for col in ("team_a_id", "team_b_id", "winner_team_id"):
+                    if m.get(col):
+                        team_ids.add(str(m[col]))
+            for sr in standing_rows:
+                if sr.get("team_id"):
+                    team_ids.add(str(sr["team_id"]))
+            teams_map = self._hydrate_teams_map(list(team_ids))
+
+            # Build normalized public matches
+            all_public_matches: List[Dict[str, Any]] = []
+            has_ongoing = False
+            for m in m_rows:
+                bucket = _map_public_match_bucket(m.get("status"))
+                if bucket is None:
+                    continue
+                if bucket == "ongoing":
+                    has_ongoing = True
+
+                tid = str(m["tournament_id"])
+                t_row = t_by_id[tid]
+                details = t_row.get("venue_details") if isinstance(t_row.get("venue_details"), dict) else {}
+                default_venue = _clean_optional_str(t_row.get("venue_name")) or _clean_optional_str(details.get("name"))
+                ta_id = str(m["team_a_id"]) if m.get("team_a_id") else None
+                tb_id = str(m["team_b_id"]) if m.get("team_b_id") else None
+                winner_id = str(m["winner_team_id"]) if m.get("winner_team_id") else None
+                winner_slot = None
+                if winner_id and winner_id == ta_id:
+                    winner_slot = "teamA"
+                elif winner_id and winner_id == tb_id:
+                    winner_slot = "teamB"
+
+                date_str, start_t = _split_iso_date_time(m.get("scheduled_time"))
+                _, end_t = _split_iso_date_time(m.get("scheduled_end_time"))
+                gid = str(m["group_id"]) if m.get("group_id") else None
+                m_type = "group" if str(m.get("match_type") or "KNOCKOUT").upper() == "GROUP" else "knockout"
+                raw_st = _map_match_status(m.get("status"))
+
+                all_public_matches.append({
+                    "matchId": str(m["id"]),
+                    "tournamentId": tid,
+                    "tournamentTitle": t_row["title"],
+                    "sport": t_row["sport"],
+                    "matchType": m_type,
+                    "groupId": gid,
+                    "groupName": group_name_by_id.get(gid) if gid else None,
+                    "stage": _clean_optional_str(m.get("stage")) or (group_name_by_id.get(gid, "Group Stage") if gid else "Knockout"),
+                    "label": _clean_optional_str(m.get("label")) or f"Match {m.get('match_number') or 1}",
+                    "roundNumber": int(m["round_number"]) if m.get("round_number") is not None else None,
+                    "matchNumber": int(m["match_number"]) if m.get("match_number") is not None else None,
+                    "bracketSlot": int(m["bracket_slot"]) if m.get("bracket_slot") is not None else (
+                        int(m["match_number"]) if m.get("match_number") is not None else None
+                    ),
+                    "isThirdPlace": bool(m.get("is_third_place", False)),
+                    "status": bucket,
+                    "rawStatus": raw_st if raw_st != "cancelled" else "scheduled",
+                    "note": _clean_optional_str(m.get("status_note")),
+                    "date": date_str,
+                    "startTime": start_t,
+                    "endTime": end_t,
+                    "scheduledTime": _clean_optional_str(m.get("scheduled_time")),
+                    "venue": _clean_optional_str(m.get("venue_text")) or default_venue,
+                    "teamA": teams_map.get(ta_id) if ta_id else None,
+                    "teamB": teams_map.get(tb_id) if tb_id else None,
+                    "placeholderA": _clean_optional_str(m.get("placeholder_team_a")) or "TBD",
+                    "placeholderB": _clean_optional_str(m.get("placeholder_team_b")) or "TBD",
+                    "scoreA": int(m.get("score_team_a") or 0),
+                    "scoreB": int(m.get("score_team_b") or 0),
+                    "penaltyScoreA": int(m["penalty_score_team_a"]) if m.get("penalty_score_team_a") is not None else None,
+                    "penaltyScoreB": int(m["penalty_score_team_b"]) if m.get("penalty_score_team_b") is not None else None,
+                    "winnerSlot": winner_slot,
+                    "nextMatchId": str(m["next_match_id"]) if m.get("next_match_id") else None,
+                    "nextMatchSlot": m.get("next_match_slot"),
+                })
+
+            # Apply optional status filter to `matches` list only (bracket & standings remain complete)
+            filtered_matches = (
+                [m for m in all_public_matches if m["status"] == status_filter]
+                if status_filter in ("ongoing", "upcoming", "past")
+                else all_public_matches
+            )
+
+            # Build single-tournament standings & knockout bracket
+            standings_payload: List[Dict[str, Any]] = []
+            bracket_payload: Optional[Dict[str, Any]] = None
+            selected_summary: Optional[Dict[str, Any]] = None
+
+            if tournament_id is not None:
+                sel = t_by_id[str(tournament_id)]
+                details = sel.get("venue_details") if isinstance(sel.get("venue_details"), dict) else {}
+                v_name = _clean_optional_str(sel.get("venue_name")) or _clean_optional_str(details.get("name"))
+                c_name = _clean_optional_str(sel.get("city"))
+                venue_disp = (
+                    f"{v_name}, {c_name}"
+                    if (v_name and c_name and c_name.lower() not in v_name.lower())
+                    else (v_name or c_name)
+                )
+
+                # Standings tables
+                rows_by_gid: Dict[str, List[Dict[str, Any]]] = {}
+                for sr in standing_rows:
+                    gid = str(sr["group_id"])
+                    tm_id = str(sr["team_id"])
+                    tm = teams_map.get(tm_id)
+                    if not tm:
+                        continue
+                    rows_by_gid.setdefault(gid, []).append({
+                        "teamId": tm_id,
+                        "teamName": tm["name"],
+                        "university": tm["university"],
+                        "code": tm["code"],
+                        "color": tm["color"],
+                        "played": int(sr.get("matches_played") or 0),
+                        "won": int(sr.get("wins") or 0),
+                        "drawn": int(sr.get("draws") or 0),
+                        "lost": int(sr.get("losses") or 0),
+                        "scored": int(sr.get("goals_for") or 0),
+                        "conceded": int(sr.get("goals_against") or 0),
+                        "diff": int(sr.get("goal_difference") or 0),
+                        "points": int(sr.get("points") or 0),
+                    })
+
+                for grp in selected_groups:
+                    gid = str(grp["id"])
+                    g_rows = rows_by_gid.get(gid, [])
+                    g_rows.sort(
+                        key=lambda r: (-r["points"], -r["diff"], -r["scored"], r["teamName"].lower())
+                    )
+                    ranked = [{"rank": idx + 1, **r} for idx, r in enumerate(g_rows)]
+                    standings_payload.append({
+                        "groupId": gid,
+                        "groupName": grp["name"],
+                        "sortOrder": int(grp.get("sort_order") or 0),
+                        "rows": ranked,
+                    })
+
+                # Knockout bracket
+                ko_matches = [m for m in all_public_matches if m["matchType"] == "knockout"]
+                champion = None
+                if ko_matches:
+                    third_place_match = next((m for m in ko_matches if m["isThirdPlace"]), None)
+                    main_ko = [m for m in ko_matches if not m["isThirdPlace"]]
+                    rounds_map: Dict[int, Dict[str, Any]] = {}
+                    for m in main_ko:
+                        r_num = m["roundNumber"] or 1
+                        bucket_r = rounds_map.setdefault(
+                            r_num, {"roundNumber": r_num, "title": m["stage"], "matches": []}
+                        )
+                        bucket_r["matches"].append(m)
+
+                    sorted_rounds = []
+                    for r_num in sorted(rounds_map.keys()):
+                        r_obj = rounds_map[r_num]
+                        r_obj["matches"].sort(
+                            key=lambda x: (x["bracketSlot"] or 999, x["matchNumber"] or 999, x["matchId"])
+                        )
+                        sorted_rounds.append(r_obj)
+
+                    if sorted_rounds:
+                        final_round_matches = sorted_rounds[-1]["matches"]
+                        if len(final_round_matches) == 1:
+                            final_m = final_round_matches[0]
+                            if (
+                                final_m["status"] == "past"
+                                and final_m["winnerSlot"]
+                                and (final_m["label"] == "FINAL" or final_m["nextMatchId"] is None)
+                            ):
+                                champion = final_m["teamA"] if final_m["winnerSlot"] == "teamA" else final_m["teamB"]
+
+                    bracket_payload = {
+                        "rounds": sorted_rounds,
+                        "thirdPlaceMatch": third_place_match,
+                        "champion": champion,
+                    }
+
+                selected_summary = {
+                    "id": str(sel["id"]),
+                    "title": sel["title"],
+                    "sport": sel["sport"],
+                    "statusCategory": _map_public_status(sel.get("status")),
+                    "venue": venue_disp,
+                    "startDate": _clean_optional_str(sel.get("start_date")),
+                    "endDate": _clean_optional_str(sel.get("end_date")),
+                    "pointsWin": int(sel.get("points_win") if sel.get("points_win") is not None else 3),
+                    "pointsDraw": int(sel.get("points_draw") if sel.get("points_draw") is not None else 1),
+                    "pointsLoss": int(sel.get("points_loss") if sel.get("points_loss") is not None else 0),
+                    "champion": champion,
+                }
+
+            tournament_options = [
+                {
+                    "id": str(r["id"]),
+                    "title": r["title"],
+                    "sport": r["sport"],
+                    "statusCategory": _map_public_status(r.get("status")),
+                    "hasGroups": len(groups_by_t.get(str(r["id"]), [])) > 0,
+                    "hasKnockout": str(r["id"]) in knockout_t_ids,
+                }
+                for r in pub_tournaments
+            ]
+
+            return {
+                "tournaments": tournament_options,
+                "selectedTournament": selected_summary,
+                "matches": filtered_matches,
+                "standings": standings_payload,
+                "bracket": bracket_payload,
+                "hasOngoingMatches": has_ongoing,
+            }
+        except Exception as exc:
+            logger.error("Failed to fetch public Match Center: %s", exc)
+            raise HTTPException(
+                status_code=http_status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Public Match Center is temporarily unavailable.",
             )
 
     def subscribe_mailing_list(

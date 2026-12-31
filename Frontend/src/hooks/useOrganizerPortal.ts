@@ -12,8 +12,12 @@ import {
   clearFeaturedTournament,
   createOrganizerTeam,
   createTournament,
+  createTournamentGroup,
+  createTournamentMatch,
   deleteOrganizerTeam,
   deleteTournament,
+  deleteTournamentGroup,
+  deleteTournamentMatch,
   enrollTeamInTournament,
   fetchOrganizerDashboard,
   fetchOrganizerTeams,
@@ -22,7 +26,9 @@ import {
   fetchTournamentBracket,
   fetchTournamentEnrollments,
   fetchTournamentFixtures,
+  fetchTournamentGroups,
   fetchTournamentInfo,
+  fetchTournamentMatches,
   fetchTournamentSchedule,
   fetchUniversityPlayers,
   fetchVerificationDesk,
@@ -36,9 +42,12 @@ import {
   setTournamentVisibility,
   unenrollTeamFromTournament,
   updateFixtureMatch,
+  updateTournamentGroup,
   updateTournamentInfo,
   type CreateOrganizerTeamApiPayload,
   type CreateTournamentApiPayload,
+  type CreateTournamentGroupApiPayload,
+  type CreateTournamentMatchApiPayload,
   type OrganizerDashboardApiResponse,
   type SaveTournamentScheduleApiPayload,
   type TeamRosterApiResponse,
@@ -46,10 +55,13 @@ import {
   type TournamentDropdownItem,
   type TournamentEnrollmentsApiResponse,
   type TournamentFixturesApiResponse,
+  type TournamentGroupsApiResponse,
   type TournamentInfoApiResponse,
+  type TournamentMatchesListApiResponse,
   type TournamentScheduleApiResponse,
   type UniversityPlayersApiResponse,
   type UpdateFixtureMatchApiPayload,
+  type UpdateTournamentGroupApiPayload,
   type UpdateTournamentInfoApiPayload,
   type VerificationDeskApiResponse,
 } from "../services/organizerService"
@@ -120,7 +132,7 @@ export function useOrganizerTournaments(enabled = true) {
 // ==========================================
 export function useTournamentStudio(
   tournamentId: string | null,
-  activeSection: "info" | "setup" | "organization",
+  activeSection: "info" | "groups" | "setup" | "organization",
   isCreating: boolean,
 ) {
   const hasId = Boolean(tournamentId) && !isCreating
@@ -129,6 +141,12 @@ export function useTournamentStudio(
     ["organizer", "tournament", tournamentId || "none", "info"],
     () => fetchTournamentInfo(tournamentId!),
     { staleTime: CACHE_TIERS.TIER_B, enabled: hasId && activeSection === "info" },
+  )
+
+  const groupsQuery = useApiQuery<TournamentGroupsApiResponse>(
+    ["organizer", "tournament", tournamentId || "none", "groups"],
+    () => fetchTournamentGroups(tournamentId!, true),
+    { staleTime: CACHE_TIERS.TIER_A, enabled: hasId && activeSection === "groups" },
   )
 
   const bracketQuery = useApiQuery<TournamentBracketApiResponse>(
@@ -256,11 +274,21 @@ export function useTournamentStudio(
   }, [infoQuery])
 
   const handleSaveBracket = useCallback(
-    async (id: string, bracketSize: 4 | 8 | 16, bracketMatches: BracketMatchNode[]) => {
+    async (
+      id: string,
+      bracketSize: 4 | 8 | 16,
+      bracketMatches: BracketMatchNode[],
+      includeThirdPlace = false,
+    ) => {
       setIsSaving(true)
       setMutationError(null)
       try {
-        const saved = await saveTournamentBracket(id, bracketSize, bracketMatches)
+        const saved = await saveTournamentBracket(
+          id,
+          bracketSize,
+          bracketMatches,
+          includeThirdPlace,
+        )
         bracketQuery.setData(saved)
         return saved
       } catch (err) {
@@ -273,6 +301,69 @@ export function useTournamentStudio(
     },
     [bracketQuery],
   )
+
+  const handleCreateGroup = useCallback(
+    async (id: string, payload: CreateTournamentGroupApiPayload) => {
+      setIsSaving(true)
+      setMutationError(null)
+      try {
+        const updated = await createTournamentGroup(id, payload)
+        groupsQuery.setData(updated)
+        return updated
+      } catch (err) {
+        const msg = extractErrorMessage(err, "Failed to create group")
+        setMutationError(msg)
+        throw err
+      } finally {
+        setIsSaving(false)
+      }
+    },
+    [groupsQuery],
+  )
+
+  const handleUpdateGroup = useCallback(
+    async (id: string, groupId: string, payload: UpdateTournamentGroupApiPayload) => {
+      setIsSaving(true)
+      setMutationError(null)
+      try {
+        const updated = await updateTournamentGroup(id, groupId, payload)
+        groupsQuery.setData(updated)
+        return updated
+      } catch (err) {
+        const msg = extractErrorMessage(err, "Failed to update group")
+        setMutationError(msg)
+        throw err
+      } finally {
+        setIsSaving(false)
+      }
+    },
+    [groupsQuery],
+  )
+
+  const handleDeleteGroup = useCallback(
+    async (id: string, groupId: string) => {
+      setIsSaving(true)
+      setMutationError(null)
+      try {
+        await deleteTournamentGroup(id, groupId)
+        const fresh = await fetchTournamentGroups(id, true)
+        groupsQuery.setData(fresh)
+      } catch (err) {
+        const msg = extractErrorMessage(err, "Failed to delete group")
+        setMutationError(msg)
+        throw err
+      } finally {
+        setIsSaving(false)
+      }
+    },
+    [groupsQuery],
+  )
+
+  const handleRefreshGroups = useCallback(async () => {
+    if (!tournamentId) return
+    const fresh = await fetchTournamentGroups(tournamentId, true)
+    groupsQuery.setData(fresh)
+  }, [tournamentId, groupsQuery])
 
   const handleSaveSchedule = useCallback(
     async (id: string, payload: SaveTournamentScheduleApiPayload) => {
@@ -297,6 +388,9 @@ export function useTournamentStudio(
     info: infoQuery.data,
     infoLoading: infoQuery.loading,
     infoError: infoQuery.error ? extractErrorMessage(infoQuery.error, "Failed to load tournament info") : null,
+    groups: groupsQuery.data,
+    groupsLoading: groupsQuery.loading,
+    groupsError: groupsQuery.error ? extractErrorMessage(groupsQuery.error, "Failed to load tournament groups") : null,
     bracket: bracketQuery.data,
     bracketLoading: bracketQuery.loading,
     bracketError: bracketQuery.error ? extractErrorMessage(bracketQuery.error, "Failed to load bracket") : null,
@@ -313,6 +407,10 @@ export function useTournamentStudio(
     setFeatured: handleSetFeatured,
     clearFeatured: handleClearFeatured,
     saveBracket: handleSaveBracket,
+    createGroup: handleCreateGroup,
+    updateGroup: handleUpdateGroup,
+    deleteGroup: handleDeleteGroup,
+    refreshGroups: handleRefreshGroups,
     saveSchedule: handleSaveSchedule,
   }
 }
@@ -581,20 +679,25 @@ export function useManageTeams(params: {
 }
 
 // ==========================================
-// 4. FIXTURES CONTROL (BRACKET RESULTS)
+// 4. FIXTURES CONTROL (GROUP MATCHES & KNOCKOUT BRACKET)
 // ==========================================
 export function useFixturesControl(tournamentId: string | null) {
   const [fixtures, setFixtures] = useState<TournamentFixturesApiResponse | null>(null)
+  const [matchesData, setMatchesData] = useState<TournamentMatchesListApiResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [isUpdating, setIsUpdating] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const loadFixtures = useCallback(async (id: string) => {
+  const loadAll = useCallback(async (id: string) => {
     setLoading(true)
     setError(null)
     try {
-      const data = await fetchTournamentFixtures(id)
-      setFixtures(data)
+      const [fxData, mData] = await Promise.all([
+        fetchTournamentFixtures(id),
+        fetchTournamentMatches(id),
+      ])
+      setFixtures(fxData)
+      setMatchesData(mData)
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to load tournament fixtures"))
     } finally {
@@ -604,11 +707,32 @@ export function useFixturesControl(tournamentId: string | null) {
 
   useEffect(() => {
     if (tournamentId) {
-      void loadFixtures(tournamentId)
+      void loadAll(tournamentId)
     } else {
       setFixtures(null)
+      setMatchesData(null)
     }
-  }, [tournamentId, loadFixtures])
+  }, [tournamentId, loadAll])
+
+  const handleCreateMatch = useCallback(
+    async (payload: CreateTournamentMatchApiPayload) => {
+      if (!tournamentId) return null
+      setIsUpdating(true)
+      setError(null)
+      try {
+        const created = await createTournamentMatch(tournamentId, payload)
+        await loadAll(tournamentId)
+        return created
+      } catch (err) {
+        const msg = extractErrorMessage(err, "Failed to create match")
+        setError(msg)
+        throw err
+      } finally {
+        setIsUpdating(false)
+      }
+    },
+    [tournamentId, loadAll],
+  )
 
   const handleUpdateMatch = useCallback(
     async (matchId: string, payload: UpdateFixtureMatchApiPayload) => {
@@ -617,6 +741,10 @@ export function useFixturesControl(tournamentId: string | null) {
       try {
         const updatedTree = await updateFixtureMatch(matchId, payload)
         setFixtures(updatedTree)
+        if (tournamentId) {
+          const freshMatches = await fetchTournamentMatches(tournamentId)
+          setMatchesData(freshMatches)
+        }
         return updatedTree
       } catch (err) {
         const msg = extractErrorMessage(err, "Failed to update match")
@@ -626,16 +754,40 @@ export function useFixturesControl(tournamentId: string | null) {
         setIsUpdating(false)
       }
     },
-    [],
+    [tournamentId],
+  )
+
+  const handleDeleteMatch = useCallback(
+    async (matchId: string) => {
+      setIsUpdating(true)
+      setError(null)
+      try {
+        await deleteTournamentMatch(matchId, tournamentId ?? undefined)
+        if (tournamentId) {
+          await loadAll(tournamentId)
+        }
+      } catch (err) {
+        const msg = extractErrorMessage(err, "Failed to delete match")
+        setError(msg)
+        throw err
+      } finally {
+        setIsUpdating(false)
+      }
+    },
+    [tournamentId, loadAll],
   )
 
   return {
     fixtures,
+    matchesData,
     loading,
     isUpdating,
     error,
+    clearError: () => setError(null),
+    createMatch: handleCreateMatch,
     updateMatch: handleUpdateMatch,
-    refresh: () => (tournamentId ? loadFixtures(tournamentId) : Promise.resolve()),
+    deleteMatch: handleDeleteMatch,
+    refresh: () => (tournamentId ? loadAll(tournamentId) : Promise.resolve()),
   }
 }
 

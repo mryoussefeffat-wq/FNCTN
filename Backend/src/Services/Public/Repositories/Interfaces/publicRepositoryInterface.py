@@ -21,6 +21,15 @@ class PublicRepositoryInterface(ABC):
         pass
 
     @abstractmethod
+    def get_public_match_center(
+        self,
+        tournament_id: Optional[str] = None,
+        status_filter: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Fetch public Match Center payload (all published tournaments or single tournament)."""
+        pass
+
+    @abstractmethod
     def subscribe_mailing_list(
         self, email: str, source: str = "operations_desk"
     ) -> Dict[str, Any]:
