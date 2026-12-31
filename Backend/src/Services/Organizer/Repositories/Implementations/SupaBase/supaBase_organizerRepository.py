@@ -23,6 +23,13 @@ def is_valid_uuid(val: Any) -> bool:
         return False
 
 
+def _clean_optional_str(val: Any) -> Optional[str]:
+    if val is None:
+        return None
+    s = str(val).strip()
+    return s if s else None
+
+
 def parse_iso_datetime(date_str: Optional[str], time_str: Optional[str] = None) -> Optional[str]:
     """Convert date ('YYYY-MM-DD' or ISO) + optional time ('HH:MM') into ISO 8601 UTC string."""
     if not date_str or not str(date_str).strip():
@@ -167,6 +174,131 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             if not pitch:
                 pitch = details.get("pitch") or ""
         return venue, pitch
+
+    def _map_ticket_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        status_val = str(row.get("status") or "AVAILABLE").upper()
+        if status_val not in ("AVAILABLE", "LIMITED", "SOLD_OUT"):
+            status_val = "AVAILABLE"
+        cap = row.get("total_capacity")
+        return {
+            "id": str(row["id"]),
+            "tier": row["tier"],
+            "priceEgp": int(row.get("price_egp") or 0),
+            "description": _clean_optional_str(row.get("description")),
+            "totalCapacity": int(cap) if cap is not None else None,
+            "soldCount": int(row.get("sold_count") or 0),
+            "status": status_val,
+            "sortOrder": int(row.get("sort_order") or 0),
+        }
+
+    def _validate_ticket_sync(
+        self,
+        existing_rows: List[Dict[str, Any]],
+        incoming_tiers: List[Dict[str, Any]],
+    ) -> Tuple[List[str], List[Tuple[str, Dict[str, Any]]], List[Dict[str, Any]]]:
+        """Validate safe in-place ticket tier sync against existing DB rows.
+
+        Returns (removable_ids, updates_list, inserts_list).
+        Never overwrites `sold_count`, rejects shrinking capacity below `sold_count` (400),
+        and rejects deleting any tier with `sold_count > 0` (409).
+        """
+        existing_by_id = {str(r["id"]): r for r in existing_rows}
+        seen_ids = set()
+        updates_list: List[Tuple[str, Dict[str, Any]]] = []
+        inserts_list: List[Dict[str, Any]] = []
+
+        for idx, item in enumerate(incoming_tiers):
+            tier_name = str(item.get("tier") or "").strip()
+            if not tier_name:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Each fan ticket tier must have a non-empty name.",
+                )
+            price = int(item.get("priceEgp") or 0)
+            if price < 0:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Ticket price cannot be negative.",
+                )
+            raw_cap = item.get("totalCapacity")
+            cap = int(raw_cap) if raw_cap is not None else None
+            if cap is not None and cap < 0:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Ticket capacity cannot be negative.",
+                )
+            status_upper = str(item.get("status") or "AVAILABLE").upper()
+            if status_upper not in ("AVAILABLE", "LIMITED", "SOLD_OUT"):
+                status_upper = "AVAILABLE"
+            sort_order = (
+                int(item["sortOrder"])
+                if item.get("sortOrder") is not None
+                else idx
+            )
+            description = _clean_optional_str(item.get("description"))
+
+            raw_id = item.get("id")
+            tid_str = str(raw_id) if raw_id is not None and str(raw_id).strip() else None
+
+            if tid_str:
+                if tid_str not in existing_by_id:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_400_BAD_REQUEST,
+                        detail=f"Ticket tier '{tid_str}' does not belong to this tournament.",
+                    )
+                if tid_str in seen_ids:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_400_BAD_REQUEST,
+                        detail=f"Duplicate ticket tier id '{tid_str}' in request.",
+                    )
+                seen_ids.add(tid_str)
+                sold = int(existing_by_id[tid_str].get("sold_count") or 0)
+                if cap is not None and cap < sold:
+                    raise HTTPException(
+                        status_code=http_status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"Cannot set capacity ({cap}) below already sold tickets ({sold}) "
+                            f"for tier '{existing_by_id[tid_str]['tier']}'."
+                        ),
+                    )
+                updates_list.append((
+                    tid_str,
+                    {
+                        "tier": tier_name,
+                        "price_egp": price,
+                        "description": description,
+                        "total_capacity": cap,
+                        "status": status_upper,
+                        "sort_order": sort_order,
+                    },
+                ))
+            else:
+                inserts_list.append({
+                    "tier": tier_name,
+                    "price_egp": price,
+                    "description": description,
+                    "total_capacity": cap,
+                    "sold_count": 0,
+                    "status": status_upper,
+                    "sort_order": sort_order,
+                })
+
+        removable_ids: List[str] = []
+        for row_id, row in existing_by_id.items():
+            if row_id in seen_ids:
+                continue
+            sold = int(row.get("sold_count") or 0)
+            if sold > 0:
+                raise HTTPException(
+                    status_code=http_status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"Cannot delete ticket tier '{row['tier']}' because {sold} ticket(s) "
+                        "have already been sold. Mark it as SOLD_OUT instead."
+                    ),
+                )
+            removable_ids.append(row_id)
+
+        return removable_ids, updates_list, inserts_list
 
     def _get_enrolled_team_slots(
         self, tournament_id: str, uni_map: Optional[Dict[str, str]] = None
@@ -316,6 +448,7 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
 
         # Fan services per tournament
         fs_by_t: Dict[str, List[Dict[str, Any]]] = {}
+        tickets_by_t: Dict[str, List[Dict[str, Any]]] = {}
         if t_ids:
             fs_res = (
                 self.client.table("tournament_fan_services")
@@ -333,6 +466,19 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                         "enabled": True,
                     })
 
+            tk_res = (
+                self.client.table("tickets")
+                .select("id, tournament_id, tier, price_egp, description, total_capacity, sold_count, status, sort_order")
+                .in_("tournament_id", t_ids)
+                .order("sort_order")
+                .order("id")
+                .execute()
+            )
+            for tk in (tk_res.data or []):
+                tickets_by_t.setdefault(str(tk["tournament_id"]), []).append(
+                    self._map_ticket_row(tk)
+                )
+
         tournaments: List[Dict[str, Any]] = []
         for item in t_rows:
             tid = str(item["id"])
@@ -348,13 +494,23 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                 "sport": item["sport"],
                 "universityLeague": item.get("league") or "",
                 "status": status_cat if status_cat in ("live", "upcoming", "completed") else "upcoming",
-                "startDate": str(item.get("start_date") or ""),
-                "endDate": str(item.get("end_date") or ""),
+                "startDate": _clean_optional_str(item.get("start_date")),
+                "endDate": _clean_optional_str(item.get("end_date")),
                 "venue": venue,
                 "pitchName": pitch,
+                "city": _clean_optional_str(item.get("city")),
+                "coverImageUrl": _clean_optional_str(item.get("cover_image_url")),
+                "isPublished": bool(item.get("is_published", False)),
+                "isFeatured": bool(item.get("is_featured", False)),
                 "enrolledTeamsCount": enrolled_cnt,
                 "maxTeams": max_t,
                 "entryFeeEgp": entry_fee,
+                "prizePoolEgp": item.get("prize_pool_egp"),
+                "showPrizePool": bool(item.get("show_prize_pool", False)),
+                "showFanTickets": bool(item.get("show_fan_tickets", False)),
+                "showTicketCapacity": bool(item.get("show_ticket_capacity", False)),
+                "fanTicketModalities": _clean_optional_str(item.get("fan_ticket_modalities")),
+                "fanTickets": tickets_by_t.get(tid, []),
                 "collectedFeesEgp": collected_by_t.get(tid, 0),
                 "totalExpectedFeesEgp": max_t * entry_fee,
                 "pendingVerificationsCount": pending_id_count,
@@ -372,7 +528,7 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
     def list_tournaments(self) -> List[Dict[str, Any]]:
         t_res = (
             self.client.table("tournaments")
-            .select("id, title, sport, status, max_teams, bracket_size")
+            .select("id, title, sport, status, max_teams, bracket_size, is_published, is_featured")
             .is_("deleted_at", "null")
             .order("created_at", desc=True)
             .execute()
@@ -402,6 +558,8 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                 "title": r["title"],
                 "sport": r["sport"],
                 "status": status_val if status_val in ("live", "upcoming", "completed") else "upcoming",
+                "isPublished": bool(r.get("is_published", False)),
+                "isFeatured": bool(r.get("is_featured", False)),
                 "enrolledTeamsCount": counts.get(tid, 0),
                 "maxTeams": max_t,
                 "bracketSize": infer_bracket_size(max_t, r.get("bracket_size")),
@@ -414,6 +572,24 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
         b_size = infer_bracket_size(max_t, payload.get("bracketSize"))
         status_upper = (payload.get("status") or "upcoming").upper()
 
+        prize_pool = payload.get("prizePoolEgp")
+        show_prize = bool(payload.get("showPrizePool", False))
+        if show_prize and (prize_pool is None or int(prize_pool) <= 0):
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail="Enter a positive prize pool amount (EGP) before enabling prize visibility on the website.",
+            )
+
+        show_fan_tickets = bool(payload.get("showFanTickets", False))
+        fan_ticket_modalities = _clean_optional_str(payload.get("fanTicketModalities"))
+        incoming_tickets = payload.get("fanTickets") or []
+        _, _, validated_ticket_inserts = self._validate_ticket_sync([], incoming_tickets)
+        if show_fan_tickets and not validated_ticket_inserts and not fan_ticket_modalities:
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail="Add at least one fan ticket tier or entry modality details before showing fan tickets on the website.",
+            )
+
         record = {
             "id": tourn_id,
             "title": payload["title"].strip(),
@@ -424,6 +600,10 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             "end_date": parse_iso_datetime(payload.get("endDate")),
             "venue_name": payload.get("venue") or "",
             "pitch_name": payload.get("pitchName") or "",
+            "city": _clean_optional_str(payload.get("city")),
+            "cover_image_url": _clean_optional_str(payload.get("coverImageUrl")),
+            "is_published": bool(payload.get("isPublished", False)),
+            "is_featured": False,
             "venue_details": {
                 "name": payload.get("venue") or "",
                 "pitch": payload.get("pitchName") or "",
@@ -433,10 +613,23 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             "bracket_size": b_size,
             "max_teams": max_t,
             "entry_fee_egp": payload.get("entryFeeEgp", 0),
+            "prize_pool_egp": int(prize_pool) if prize_pool is not None else None,
+            "show_prize_pool": show_prize,
+            "show_fan_tickets": show_fan_tickets,
+            "show_ticket_capacity": bool(payload.get("showTicketCapacity", False)),
+            "fan_ticket_modalities": fan_ticket_modalities,
             "category": "MEN",
             "organizer_id": organizer_id if is_valid_uuid(organizer_id) else None,
         }
         self.client.table("tournaments").insert(record).execute()
+
+        # Insert fan ticket tiers into existing `tickets` table
+        if validated_ticket_inserts:
+            tk_rows = [
+                {"tournament_id": tourn_id, **row}
+                for row in validated_ticket_inserts
+            ]
+            self.client.table("tickets").insert(tk_rows).execute()
 
         # Insert text fan services
         fan_services = payload.get("fanServices") or []
@@ -462,6 +655,7 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                 {
                     "tournament_id": tourn_id,
                     "name": sp["name"].strip(),
+                    "badge": _clean_optional_str(sp.get("badge")),
                     "tier": sp.get("tier") or "Official Partner",
                     "logo_url": sp.get("logoUrl") or "",
                     "tagline": sp.get("tagline") or sp.get("description") or "",
@@ -499,7 +693,7 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
 
         sp_res = (
             self.client.table("tournament_sponsors")
-            .select("id, name, tier, logo_url, tagline, description, sort_order")
+            .select("id, name, badge, tier, logo_url, tagline, description, sort_order")
             .eq("tournament_id", tournament_id)
             .order("sort_order")
             .execute()
@@ -508,10 +702,11 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             {
                 "id": str(sp["id"]),
                 "name": sp["name"],
+                "badge": _clean_optional_str(sp.get("badge")),
                 "tier": sp.get("tier") or "Official Partner",
                 "logoUrl": sp.get("logo_url") or "",
-                "tagline": sp.get("description") or sp.get("tagline") or None,
-                "description": sp.get("description") or sp.get("tagline") or None,
+                "tagline": _clean_optional_str(sp.get("description")) or _clean_optional_str(sp.get("tagline")),
+                "description": _clean_optional_str(sp.get("description")) or _clean_optional_str(sp.get("tagline")),
             }
             for sp in (sp_res.data or [])
         ]
@@ -523,6 +718,16 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             .execute()
         )
 
+        tk_res = (
+            self.client.table("tickets")
+            .select("id, tier, price_egp, description, total_capacity, sold_count, status, sort_order")
+            .eq("tournament_id", tournament_id)
+            .order("sort_order")
+            .order("id")
+            .execute()
+        )
+        fan_tickets = [self._map_ticket_row(tk) for tk in (tk_res.data or [])]
+
         status_val = (row.get("status") or "upcoming").lower()
         max_t = row.get("max_teams") or 8
 
@@ -532,13 +737,23 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             "sport": row["sport"],
             "universityLeague": row.get("league") or "",
             "status": status_val if status_val in ("live", "upcoming", "completed") else "upcoming",
-            "startDate": str(row.get("start_date") or ""),
-            "endDate": str(row.get("end_date") or ""),
+            "startDate": _clean_optional_str(row.get("start_date")),
+            "endDate": _clean_optional_str(row.get("end_date")),
             "venue": venue,
             "pitchName": pitch,
+            "city": _clean_optional_str(row.get("city")),
+            "coverImageUrl": _clean_optional_str(row.get("cover_image_url")),
+            "isPublished": bool(row.get("is_published", False)),
+            "isFeatured": bool(row.get("is_featured", False)),
             "maxTeams": max_t,
             "enrolledTeamsCount": len(tt_res.data or []),
             "entryFeeEgp": row.get("entry_fee_egp") or 0,
+            "prizePoolEgp": row.get("prize_pool_egp"),
+            "showPrizePool": bool(row.get("show_prize_pool", False)),
+            "showFanTickets": bool(row.get("show_fan_tickets", False)),
+            "showTicketCapacity": bool(row.get("show_ticket_capacity", False)),
+            "fanTicketModalities": _clean_optional_str(row.get("fan_ticket_modalities")),
+            "fanTickets": fan_tickets,
             "paymentInstructions": row.get("payment_instructions") or "",
             "bracketSize": infer_bracket_size(max_t, row.get("bracket_size")),
             "rules": {
@@ -562,10 +777,14 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             db_updates["league"] = updates["universityLeague"]
         if "status" in updates and updates["status"] is not None:
             db_updates["status"] = updates["status"].upper()
-        if "startDate" in updates and updates["startDate"] is not None:
+        if "startDate" in updates:
             db_updates["start_date"] = parse_iso_datetime(updates["startDate"])
-        if "endDate" in updates and updates["endDate"] is not None:
+        if "endDate" in updates:
             db_updates["end_date"] = parse_iso_datetime(updates["endDate"])
+        if "city" in updates:
+            db_updates["city"] = _clean_optional_str(updates["city"])
+        if "coverImageUrl" in updates:
+            db_updates["cover_image_url"] = _clean_optional_str(updates["coverImageUrl"])
         if "venue" in updates or "pitchName" in updates:
             cur_v, cur_p = self._extract_venue_pitch(existing)
             new_v = updates.get("venue", cur_v)
@@ -577,6 +796,28 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
             db_updates["max_teams"] = updates["maxTeams"]
         if "entryFeeEgp" in updates and updates["entryFeeEgp"] is not None:
             db_updates["entry_fee_egp"] = updates["entryFeeEgp"]
+        if "prizePoolEgp" in updates or "showPrizePool" in updates:
+            effective_prize = (
+                updates["prizePoolEgp"]
+                if "prizePoolEgp" in updates
+                else existing.get("prize_pool_egp")
+            )
+            effective_show = (
+                bool(updates["showPrizePool"])
+                if ("showPrizePool" in updates and updates["showPrizePool"] is not None)
+                else bool(existing.get("show_prize_pool", False))
+            )
+            if effective_show and (effective_prize is None or int(effective_prize) <= 0):
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Enter a positive prize pool amount (EGP) before enabling prize visibility on the website.",
+                )
+            if "prizePoolEgp" in updates:
+                db_updates["prize_pool_egp"] = (
+                    int(effective_prize) if effective_prize is not None else None
+                )
+            if "showPrizePool" in updates and updates["showPrizePool"] is not None:
+                db_updates["show_prize_pool"] = effective_show
         if "paymentInstructions" in updates and updates["paymentInstructions"] is not None:
             db_updates["payment_instructions"] = updates["paymentInstructions"]
 
@@ -585,8 +826,85 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
         elif isinstance(updates.get("rules"), dict) and "summary" in updates["rules"]:
             db_updates["rules_summary"] = updates["rules"]["summary"]
 
+        # Pre-validate fan ticket sync & visibility BEFORE writing any tournament updates
+        ticket_sync_plan: Optional[Tuple[List[str], List[Tuple[str, Dict[str, Any]]], List[Dict[str, Any]]]] = None
+        if (
+            "fanTickets" in updates
+            or "showFanTickets" in updates
+            or "fanTicketModalities" in updates
+        ):
+            existing_tk_res = (
+                self.client.table("tickets")
+                .select("id, tier, sold_count, total_capacity")
+                .eq("tournament_id", tournament_id)
+                .execute()
+            )
+            existing_tk_rows = existing_tk_res.data or []
+
+            if "fanTickets" in updates and updates["fanTickets"] is not None:
+                ticket_sync_plan = self._validate_ticket_sync(
+                    existing_tk_rows, updates["fanTickets"]
+                )
+                effective_tiers_count = len(ticket_sync_plan[1]) + len(ticket_sync_plan[2])
+            else:
+                effective_tiers_count = len(existing_tk_rows)
+
+            effective_show_tickets = (
+                bool(updates["showFanTickets"])
+                if ("showFanTickets" in updates and updates["showFanTickets"] is not None)
+                else bool(existing.get("show_fan_tickets", False))
+            )
+            effective_modalities = (
+                _clean_optional_str(updates["fanTicketModalities"])
+                if "fanTicketModalities" in updates
+                else _clean_optional_str(existing.get("fan_ticket_modalities"))
+            )
+            if effective_show_tickets and effective_tiers_count == 0 and not effective_modalities:
+                raise HTTPException(
+                    status_code=http_status.HTTP_400_BAD_REQUEST,
+                    detail="Add at least one fan ticket tier or entry modality details before showing fan tickets on the website.",
+                )
+
+            if "showFanTickets" in updates and updates["showFanTickets"] is not None:
+                db_updates["show_fan_tickets"] = effective_show_tickets
+            if "fanTicketModalities" in updates:
+                db_updates["fan_ticket_modalities"] = effective_modalities
+
+        if "showTicketCapacity" in updates and updates["showTicketCapacity"] is not None:
+            db_updates["show_ticket_capacity"] = bool(updates["showTicketCapacity"])
+
         if db_updates:
             self.client.table("tournaments").update(db_updates).eq("id", tournament_id).execute()
+
+        # Execute safe in-place fan ticket sync (never deletes sold tiers, never overwrites sold_count)
+        if ticket_sync_plan is not None:
+            removable_ids, updates_list, inserts_list = ticket_sync_plan
+            if removable_ids:
+                (
+                    self.client.table("tickets")
+                    .delete()
+                    .in_("id", removable_ids)
+                    .eq("tournament_id", tournament_id)
+                    .execute()
+                )
+            for tid_str, upd_fields in updates_list:
+                (
+                    self.client.table("tickets")
+                    .update(upd_fields)
+                    .eq("id", tid_str)
+                    .eq("tournament_id", tournament_id)
+                    .execute()
+                )
+            if inserts_list:
+                tk_rows = [
+                    {"tournament_id": tournament_id, **row}
+                    for row in inserts_list
+                ]
+                self.client.table("tickets").insert(tk_rows).execute()
+
+        # Route visibility changes through atomic RPC so unpublishing clears is_featured safely
+        if "isPublished" in updates and updates["isPublished"] is not None:
+            self.set_tournament_visibility(tournament_id, bool(updates["isPublished"]))
 
         # Replace fan services if provided
         if "fanServices" in updates and updates["fanServices"] is not None:
@@ -612,6 +930,7 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
                 {
                     "tournament_id": tournament_id,
                     "name": sp["name"].strip(),
+                    "badge": _clean_optional_str(sp.get("badge")),
                     "tier": sp.get("tier") or "Official Partner",
                     "logo_url": sp.get("logoUrl") or "",
                     "tagline": sp.get("tagline") or sp.get("description") or "",
@@ -629,9 +948,85 @@ class SupaBaseOrganizerRepository(OrganizerRepositoryInterface):
     def delete_tournament(self, tournament_id: str) -> bool:
         self._get_tournament_row(tournament_id)
         self.client.table("tournaments").update({
-            "deleted_at": datetime.now(timezone.utc).isoformat()
+            "deleted_at": datetime.now(timezone.utc).isoformat(),
+            "is_published": False,
+            "is_featured": False,
         }).eq("id", tournament_id).execute()
         return True
+
+    def set_tournament_visibility(
+        self, tournament_id: str, is_published: bool
+    ) -> Dict[str, Any]:
+        if not is_valid_uuid(tournament_id):
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail="Tournament not found",
+            )
+        res = self.client.rpc(
+            "rpc_set_tournament_visibility",
+            {
+                "p_tournament_id": str(tournament_id),
+                "p_is_published": bool(is_published),
+            },
+        ).execute()
+        data = res.data if isinstance(res.data, dict) else {}
+        rpc_status = data.get("status")
+        if rpc_status == "not_found":
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail="Tournament not found",
+            )
+        if rpc_status != "ok":
+            raise HTTPException(
+                status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to update tournament visibility.",
+            )
+        return {
+            "tournamentId": str(data.get("tournament_id") or tournament_id),
+            "isPublished": bool(data.get("is_published", False)),
+            "isFeatured": bool(data.get("is_featured", False)),
+        }
+
+    def set_featured_tournament(
+        self, tournament_id: Optional[str]
+    ) -> Dict[str, Any]:
+        if tournament_id is not None and not is_valid_uuid(tournament_id):
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail="Tournament not found",
+            )
+        res = self.client.rpc(
+            "rpc_set_featured_tournament",
+            {
+                "p_tournament_id": str(tournament_id) if tournament_id is not None else None,
+            },
+        ).execute()
+        data = res.data if isinstance(res.data, dict) else {}
+        rpc_status = data.get("status")
+        if rpc_status == "not_found":
+            raise HTTPException(
+                status_code=http_status.HTTP_404_NOT_FOUND,
+                detail="Tournament not found",
+            )
+        if rpc_status == "not_published":
+            raise HTTPException(
+                status_code=http_status.HTTP_400_BAD_REQUEST,
+                detail="Publish the tournament before featuring it on the website.",
+            )
+        if rpc_status == "cleared":
+            return {
+                "tournamentId": None,
+                "isFeatured": False,
+            }
+        if rpc_status != "ok":
+            raise HTTPException(
+                status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to update featured tournament.",
+            )
+        return {
+            "tournamentId": str(data.get("tournament_id") or tournament_id),
+            "isFeatured": True,
+        }
 
     # ------------------------------------------
     # TOURNAMENTS STUDIO: BRACKET SETUP

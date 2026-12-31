@@ -26,9 +26,12 @@ from Organizer.Schemas.organizerSchemas import (
     TournamentBracketResponse,
     TournamentDropdownItem,
     TournamentEnrollmentsResponse,
+    TournamentFeaturedResponse,
     TournamentFixturesResponse,
     TournamentScheduleResponse,
     TournamentSetupData,
+    TournamentVisibilityPayload,
+    TournamentVisibilityResponse,
     UniversityPlayersResponse,
     UpdateFixtureMatchPayload,
     UpdateTournamentSetupPayload,
@@ -74,6 +77,30 @@ def update_setup(
 def delete_tournament(tournament_id: str, repo: OrganizerRepositoryInterface) -> dict:
     success = repo.delete_tournament(tournament_id)
     return {"success": success}
+
+
+def set_tournament_visibility(
+    tournament_id: str,
+    payload: TournamentVisibilityPayload,
+    repo: OrganizerRepositoryInterface,
+) -> TournamentVisibilityResponse:
+    data = repo.set_tournament_visibility(tournament_id, payload.isPublished)
+    return TournamentVisibilityResponse(**data)
+
+
+def set_featured_tournament(
+    tournament_id: str,
+    repo: OrganizerRepositoryInterface,
+) -> TournamentFeaturedResponse:
+    data = repo.set_featured_tournament(tournament_id)
+    return TournamentFeaturedResponse(**data)
+
+
+def clear_featured_tournament(
+    repo: OrganizerRepositoryInterface,
+) -> TournamentFeaturedResponse:
+    data = repo.set_featured_tournament(None)
+    return TournamentFeaturedResponse(**data)
 
 
 # ------------------------------------------

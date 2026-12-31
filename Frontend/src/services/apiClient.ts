@@ -341,6 +341,15 @@ class ApiClient {
     })
   }
 
+  public patch<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+    const isFormData = body instanceof FormData
+    return this.request<T>(path, {
+      ...options,
+      method: "PATCH",
+      body: isFormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
+    })
+  }
+
   public delete<T>(path: string, options?: RequestOptions): Promise<T> {
     return this.request<T>(path, { ...options, method: "DELETE" })
   }

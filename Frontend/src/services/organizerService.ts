@@ -12,11 +12,13 @@ import type {
   FixtureMatchStatus,
   IdVerificationStatus,
   OrganizerFanService,
+  OrganizerFanTicketTier,
   OrganizerManagedTeam,
   OrganizerSponsor,
   PaymentReviewStatus,
   PlayerReviewItem,
   TeamPaymentItem,
+  TicketTierStatus,
   TournamentStatus,
   TournamentTeamSlot,
   UniversityPlayerCandidate,
@@ -26,19 +28,50 @@ import type {
 // RESPONSE & PAYLOAD INTERFACES
 // ==========================================
 
+export interface FanTicketTierApiInput {
+  id?: string | null
+  tier: string
+  priceEgp: number
+  description?: string | null
+  totalCapacity?: number | null
+  status: TicketTierStatus
+  sortOrder?: number | null
+}
+
+export interface FanTicketTierApiResponse {
+  id: string
+  tier: string
+  priceEgp: number
+  description?: string | null
+  totalCapacity: number | null
+  soldCount: number
+  status: TicketTierStatus
+  sortOrder: number
+}
+
 export interface OrganizerDashboardTournamentSummary {
   id: string
   title: string
   sport: string
   universityLeague: string
   status: TournamentStatus
-  startDate: string
-  endDate: string
+  startDate: string | null
+  endDate: string | null
   venue: string
   pitchName: string
+  city?: string | null
+  coverImageUrl?: string | null
+  isPublished: boolean
+  isFeatured: boolean
   enrolledTeamsCount: number
   maxTeams: number
   entryFeeEgp: number
+  prizePoolEgp?: number | null
+  showPrizePool: boolean
+  showFanTickets: boolean
+  showTicketCapacity: boolean
+  fanTicketModalities?: string | null
+  fanTickets: FanTicketTierApiResponse[]
   collectedFeesEgp: number
   totalExpectedFeesEgp: number
   pendingVerificationsCount: number
@@ -58,6 +91,8 @@ export interface TournamentDropdownItem {
   title: string
   sport: string
   status: TournamentStatus
+  isPublished: boolean
+  isFeatured: boolean
   enrolledTeamsCount: number
   maxTeams: number
   bracketSize: 4 | 8 | 16
@@ -68,12 +103,21 @@ export interface CreateTournamentApiPayload {
   sport: string
   universityLeague?: string
   status?: TournamentStatus
-  startDate?: string
-  endDate?: string
+  startDate?: string | null
+  endDate?: string | null
   venue: string
   pitchName?: string
+  city?: string | null
+  coverImageUrl?: string | null
+  isPublished?: boolean
   maxTeams: number
   entryFeeEgp: number
+  prizePoolEgp?: number | null
+  showPrizePool?: boolean
+  showFanTickets?: boolean
+  showTicketCapacity?: boolean
+  fanTicketModalities?: string | null
+  fanTickets?: FanTicketTierApiInput[]
   paymentInstructions?: string
   rulesSummary?: string
   bracketSize?: 4 | 8 | 16
@@ -87,13 +131,23 @@ export interface TournamentInfoApiResponse {
   sport: string
   universityLeague: string
   status: TournamentStatus
-  startDate: string
-  endDate: string
+  startDate: string | null
+  endDate: string | null
   venue: string
   pitchName: string
+  city?: string | null
+  coverImageUrl?: string | null
+  isPublished: boolean
+  isFeatured: boolean
   maxTeams: number
   enrolledTeamsCount: number
   entryFeeEgp: number
+  prizePoolEgp?: number | null
+  showPrizePool: boolean
+  showFanTickets: boolean
+  showTicketCapacity: boolean
+  fanTicketModalities?: string | null
+  fanTickets: FanTicketTierApiResponse[]
   paymentInstructions: string
   bracketSize: 4 | 8 | 16
   rules: {
@@ -112,16 +166,36 @@ export interface UpdateTournamentInfoApiPayload {
   sport?: string
   universityLeague?: string
   status?: TournamentStatus
-  startDate?: string
-  endDate?: string
+  startDate?: string | null
+  endDate?: string | null
   venue?: string
   pitchName?: string
+  city?: string | null
+  coverImageUrl?: string | null
+  isPublished?: boolean
   maxTeams?: number
   entryFeeEgp?: number
+  prizePoolEgp?: number | null
+  showPrizePool?: boolean
+  showFanTickets?: boolean
+  showTicketCapacity?: boolean
+  fanTicketModalities?: string | null
+  fanTickets?: FanTicketTierApiInput[]
   paymentInstructions?: string
   rulesSummary?: string
   sponsors?: OrganizerSponsor[]
   fanServices?: OrganizerFanService[]
+}
+
+export interface TournamentVisibilityApiResponse {
+  tournamentId: string
+  isPublished: boolean
+  isFeatured: boolean
+}
+
+export interface TournamentFeaturedApiResponse {
+  tournamentId: string | null
+  isFeatured: boolean
 }
 
 export interface TournamentBracketApiResponse {
@@ -254,24 +328,39 @@ export function mapInfoToCommitteeTournament(
   info: TournamentInfoApiResponse,
   existing?: Partial<CommitteeTournament>,
 ): CommitteeTournament {
-  const allowedSports = ["Football", "Basketball", "Padel", "Track & Field"] as const
-  const sport = allowedSports.includes(info.sport as (typeof allowedSports)[number])
-    ? (info.sport as CommitteeTournament["sport"])
-    : "Football"
-
   return {
     id: info.id,
     title: info.title,
-    sport,
+    sport: info.sport || "Football",
     universityLeague: info.universityLeague || "",
     status: info.status || "upcoming",
-    startDate: info.startDate || "",
-    endDate: info.endDate || "",
+    startDate: info.startDate ?? null,
+    endDate: info.endDate ?? null,
     venue: info.venue || "",
     pitchName: info.pitchName || "",
+    city: info.city ?? null,
+    coverImageUrl: info.coverImageUrl ?? null,
+    isPublished: Boolean(info.isPublished),
+    isFeatured: Boolean(info.isFeatured),
     maxTeams: info.maxTeams || 8,
     enrolledTeamsCount: info.enrolledTeamsCount ?? existing?.enrolledTeamsCount ?? 0,
     entryFeeEgp: info.entryFeeEgp || 0,
+    prizePoolEgp: info.prizePoolEgp ?? null,
+    showPrizePool: Boolean(info.showPrizePool),
+    showFanTickets: Boolean(info.showFanTickets),
+    showTicketCapacity: Boolean(info.showTicketCapacity),
+    fanTicketModalities: info.fanTicketModalities ?? null,
+    fanTickets: (info.fanTickets || []).map((tk): OrganizerFanTicketTier => ({
+      id: tk.id,
+      clientKey: tk.id,
+      tier: tk.tier,
+      priceEgp: tk.priceEgp ?? 0,
+      description: tk.description ?? null,
+      totalCapacity: tk.totalCapacity ?? null,
+      soldCount: tk.soldCount ?? 0,
+      status: tk.status || "AVAILABLE",
+      sortOrder: tk.sortOrder ?? 0,
+    })),
     paymentInstructions: info.paymentInstructions || "",
     rules: {
       matchDurationMinutes: info.rules?.matchDurationMinutes ?? 90,
@@ -284,7 +373,10 @@ export function mapInfoToCommitteeTournament(
     sponsors: (info.sponsors || []).map((s) => ({
       ...s,
       id: s.id || `sp-${Math.random().toString(36).slice(2, 8)}`,
+      badge: s.badge ?? null,
       logoUrl: s.logoUrl || "",
+      tagline: s.tagline ?? s.description ?? null,
+      description: s.description ?? s.tagline ?? null,
     })),
     collectedFeesEgp: existing?.collectedFeesEgp ?? 0,
     totalExpectedFeesEgp: (info.maxTeams || 8) * (info.entryFeeEgp || 0),
@@ -294,6 +386,26 @@ export function mapInfoToCommitteeTournament(
     bracketMatches: existing?.bracketMatches,
     matchSchedules: existing?.matchSchedules,
     fixtureResults: existing?.fixtureResults,
+  }
+}
+
+/**
+ * Invalidate both Organizer and Public landing/detail caches in cacheManager
+ * so navigating to the public website immediately reflects tournament mutations.
+ */
+function invalidateTournamentCaches(
+  tournamentId?: string,
+  invalidateAllTournamentInfo = false,
+): void {
+  cacheManager.invalidate(["organizer", "dashboard"])
+  cacheManager.invalidate(["organizer", "tournaments"])
+  cacheManager.invalidate(["public", "landing"])
+  cacheManager.invalidate("public")
+  if (invalidateAllTournamentInfo) {
+    cacheManager.invalidate(["organizer", "tournament"])
+  } else if (tournamentId) {
+    cacheManager.invalidate(["organizer", "tournament", tournamentId, "info"])
+    cacheManager.invalidate(["organizer", "tournament", tournamentId])
   }
 }
 
@@ -328,9 +440,7 @@ export async function createTournament(
     "/organizer/tournaments",
     payload,
   )
-  cacheManager.invalidate(["organizer", "dashboard"])
-  cacheManager.invalidate(["organizer", "tournaments"])
-  cacheManager.invalidate(["public", "landing"])
+  invalidateTournamentCaches(result.id)
   return result
 }
 
@@ -356,10 +466,37 @@ export async function updateTournamentInfo(
     `/organizer/tournaments/${tournamentId}/info`,
     payload,
   )
-  cacheManager.invalidate(["organizer", "tournament", tournamentId, "info"])
-  cacheManager.invalidate(["organizer", "dashboard"])
-  cacheManager.invalidate(["organizer", "tournaments"])
-  cacheManager.invalidate(["public", "landing"])
+  invalidateTournamentCaches(tournamentId)
+  return result
+}
+
+export async function setTournamentVisibility(
+  tournamentId: string,
+  isPublished: boolean,
+): Promise<TournamentVisibilityApiResponse> {
+  const result = await apiClient.patch<TournamentVisibilityApiResponse>(
+    `/organizer/tournaments/${tournamentId}/visibility`,
+    { isPublished },
+  )
+  invalidateTournamentCaches(tournamentId)
+  return result
+}
+
+export async function setFeaturedTournament(
+  tournamentId: string,
+): Promise<TournamentFeaturedApiResponse> {
+  const result = await apiClient.put<TournamentFeaturedApiResponse>(
+    `/organizer/tournaments/${tournamentId}/featured`,
+  )
+  invalidateTournamentCaches(tournamentId, true)
+  return result
+}
+
+export async function clearFeaturedTournament(): Promise<TournamentFeaturedApiResponse> {
+  const result = await apiClient.delete<TournamentFeaturedApiResponse>(
+    "/organizer/tournaments/featured",
+  )
+  invalidateTournamentCaches(undefined, true)
   return result
 }
 
@@ -369,10 +506,7 @@ export async function deleteTournament(
   const result = await apiClient.delete<{ success: boolean }>(
     `/organizer/tournaments/${tournamentId}`,
   )
-  cacheManager.invalidate(["organizer", "dashboard"])
-  cacheManager.invalidate(["organizer", "tournaments"])
-  cacheManager.invalidate(["organizer", "tournament", tournamentId])
-  cacheManager.invalidate(["public", "landing"])
+  invalidateTournamentCaches(tournamentId)
   return result
 }
 
@@ -597,8 +731,7 @@ export async function enrollTeamInTournament(
   )
   cacheManager.invalidate(["organizer", "tournament", tournamentId, "enrollments"])
   cacheManager.invalidate(["organizer", "tournament", tournamentId, "bracket"])
-  cacheManager.invalidate(["organizer", "dashboard"])
-  cacheManager.invalidate(["organizer", "tournaments"])
+  invalidateTournamentCaches(tournamentId)
   return result
 }
 
@@ -612,8 +745,7 @@ export async function unenrollTeamFromTournament(
   cacheManager.invalidate(["organizer", "tournament", tournamentId, "enrollments"])
   cacheManager.invalidate(["organizer", "tournament", tournamentId, "bracket"])
   cacheManager.invalidate(["organizer", "tournament", tournamentId, "fixtures"])
-  cacheManager.invalidate(["organizer", "dashboard"])
-  cacheManager.invalidate(["organizer", "tournaments"])
+  invalidateTournamentCaches(tournamentId)
   return result
 }
 

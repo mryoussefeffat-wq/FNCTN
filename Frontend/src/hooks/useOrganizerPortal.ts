@@ -9,6 +9,7 @@ import { useApiQuery, useDebounce } from "./useApi"
 import { CACHE_TIERS } from "../services/cacheManager"
 import {
   addTeamPlayers,
+  clearFeaturedTournament,
   createOrganizerTeam,
   createTournament,
   deleteOrganizerTeam,
@@ -30,7 +31,9 @@ import {
   reviewPlayerCard,
   saveTournamentBracket,
   saveTournamentSchedule,
+  setFeaturedTournament,
   setTeamCaptain,
+  setTournamentVisibility,
   unenrollTeamFromTournament,
   updateFixtureMatch,
   updateTournamentInfo,
@@ -192,6 +195,66 @@ export function useTournamentStudio(
     }
   }, [])
 
+  const handleSetVisibility = useCallback(
+    async (id: string, isPublished: boolean) => {
+      setIsSaving(true)
+      setMutationError(null)
+      try {
+        const res = await setTournamentVisibility(id, isPublished)
+        infoQuery.setData((prev) =>
+          prev && prev.id === id
+            ? { ...prev, isPublished: res.isPublished, isFeatured: res.isFeatured }
+            : prev,
+        )
+        return res
+      } catch (err) {
+        const msg = extractErrorMessage(err, "Failed to update tournament visibility")
+        setMutationError(msg)
+        throw err
+      } finally {
+        setIsSaving(false)
+      }
+    },
+    [infoQuery],
+  )
+
+  const handleSetFeatured = useCallback(
+    async (id: string) => {
+      setIsSaving(true)
+      setMutationError(null)
+      try {
+        const res = await setFeaturedTournament(id)
+        infoQuery.setData((prev) =>
+          prev && prev.id === id ? { ...prev, isFeatured: res.isFeatured } : prev,
+        )
+        return res
+      } catch (err) {
+        const msg = extractErrorMessage(err, "Failed to feature tournament on website")
+        setMutationError(msg)
+        throw err
+      } finally {
+        setIsSaving(false)
+      }
+    },
+    [infoQuery],
+  )
+
+  const handleClearFeatured = useCallback(async () => {
+    setIsSaving(true)
+    setMutationError(null)
+    try {
+      const res = await clearFeaturedTournament()
+      infoQuery.setData((prev) => (prev ? { ...prev, isFeatured: false } : prev))
+      return res
+    } catch (err) {
+      const msg = extractErrorMessage(err, "Failed to clear featured tournament")
+      setMutationError(msg)
+      throw err
+    } finally {
+      setIsSaving(false)
+    }
+  }, [infoQuery])
+
   const handleSaveBracket = useCallback(
     async (id: string, bracketSize: 4 | 8 | 16, bracketMatches: BracketMatchNode[]) => {
       setIsSaving(true)
@@ -246,6 +309,9 @@ export function useTournamentStudio(
     createTournament: handleCreate,
     saveInfo: handleSaveInfo,
     deleteTournament: handleDelete,
+    setVisibility: handleSetVisibility,
+    setFeatured: handleSetFeatured,
+    clearFeatured: handleClearFeatured,
     saveBracket: handleSaveBracket,
     saveSchedule: handleSaveSchedule,
   }

@@ -262,10 +262,18 @@ CREATE TABLE tournaments (
     max_teams INT NOT NULL CHECK (max_teams > 0),
     min_team_size INT NOT NULL DEFAULT 1 CHECK (min_team_size > 0),
     entry_fee_egp INT NOT NULL DEFAULT 0 CHECK (entry_fee_egp >= 0),
+    prize_pool_egp INT NULL CHECK (prize_pool_egp IS NULL OR prize_pool_egp >= 0),
+    show_prize_pool BOOLEAN NOT NULL DEFAULT FALSE,
+    show_fan_tickets BOOLEAN NOT NULL DEFAULT FALSE,
+    show_ticket_capacity BOOLEAN NOT NULL DEFAULT FALSE,
+    fan_ticket_modalities TEXT NULL,
+    is_published BOOLEAN NOT NULL DEFAULT FALSE,
+    is_featured BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     deleted_at TIMESTAMP WITH TIME ZONE, -- Soft delete protects paid enrollments and fan tickets
-    CONSTRAINT chk_tournament_dates CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date)
+    CONSTRAINT chk_tournament_dates CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date),
+    CONSTRAINT chk_tournaments_featured_requires_published CHECK (NOT is_featured OR is_published)
 );
 
 CREATE TABLE tournament_groups (
@@ -327,9 +335,16 @@ CREATE TABLE tickets (
     tournament_id UUID NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
     tier VARCHAR(100) NOT NULL,
     price_egp INT NOT NULL DEFAULT 0 CHECK (price_egp >= 0),
-    total_capacity INT NOT NULL CHECK (total_capacity >= 0),
-    sold_count INT NOT NULL DEFAULT 0 CHECK (sold_count >= 0 AND sold_count <= total_capacity),
-    status ticket_status NOT NULL DEFAULT 'AVAILABLE'
+    description TEXT NULL,
+    total_capacity INT NULL,
+    sold_count INT NOT NULL DEFAULT 0,
+    status ticket_status NOT NULL DEFAULT 'AVAILABLE',
+    sort_order INT NOT NULL DEFAULT 0,
+    CONSTRAINT chk_tickets_sold_count_non_negative CHECK (sold_count >= 0),
+    CONSTRAINT chk_tickets_capacity_valid CHECK (
+        total_capacity IS NULL
+        OR (total_capacity >= 0 AND sold_count <= total_capacity)
+    )
 );
 
 CREATE TABLE purchased_tickets (
@@ -532,6 +547,23 @@ CREATE TABLE audit_logs (
     timestamp TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE mailing_list_subscribers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email VARCHAR(255) NOT NULL,
+    source VARCHAR(100) NOT NULL DEFAULT 'operations_desk',
+    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'UNSUBSCRIBED')),
+    subscribed_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    unsubscribed_at TIMESTAMP WITH TIME ZONE NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_mailing_list_email_normalized CHECK (
+        email = LOWER(TRIM(email)) AND LENGTH(email) > 0
+    )
+);
+
+CREATE UNIQUE INDEX uq_mailing_list_subscribers_email_lower
+    ON mailing_list_subscribers (LOWER(email));
+
 -- ==========================================
 -- 11. HELPER VIEWS
 -- ==========================================
@@ -575,6 +607,8 @@ CREATE TRIGGER trg_venues_updated_at BEFORE UPDATE ON venues FOR EACH ROW EXECUT
 CREATE TRIGGER trg_pitches_updated_at BEFORE UPDATE ON pitches FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_tournaments_updated_at BEFORE UPDATE ON tournaments FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER trg_matches_updated_at BEFORE UPDATE ON matches FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER trg_mailing_list_subscribers_normalize_email BEFORE INSERT OR UPDATE OF email ON mailing_list_subscribers FOR EACH ROW EXECUTE FUNCTION normalize_user_email();
+CREATE TRIGGER trg_mailing_list_subscribers_updated_at BEFORE UPDATE ON mailing_list_subscribers FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- ==========================================
 -- 13. CONSTRAINTS & PERFORMANCE INDEXES
@@ -608,10 +642,13 @@ CREATE INDEX idx_team_members_user_active ON team_members (user_id) WHERE status
 -- Tournaments, Sponsors, Fan Services & Ticketing
 CREATE INDEX idx_tournaments_status_active ON tournaments (status) WHERE deleted_at IS NULL;
 CREATE INDEX idx_tournaments_organizer_id ON tournaments (organizer_id) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX uq_tournaments_single_featured ON tournaments ((1)) WHERE is_featured = TRUE AND deleted_at IS NULL;
+CREATE INDEX idx_tournaments_public_listing ON tournaments (is_featured DESC, start_date ASC NULLS LAST, created_at DESC) WHERE is_published = TRUE AND deleted_at IS NULL;
 CREATE INDEX idx_tournament_sponsors_tournament_id ON tournament_sponsors (tournament_id, sort_order);
 CREATE INDEX idx_tournament_fan_services_tournament_id ON tournament_fan_services (tournament_id, sort_order);
 CREATE INDEX idx_tournament_news_tournament_published ON tournament_news (tournament_id, published_at DESC);
 CREATE INDEX idx_tickets_tournament_id ON tickets (tournament_id);
+CREATE INDEX idx_tickets_tournament_sort ON tickets (tournament_id, sort_order, id);
 CREATE INDEX idx_purchased_tickets_option_id ON purchased_tickets (ticket_option_id);
 
 -- Registrations & Payments
@@ -1207,6 +1244,108 @@ BEGIN
         'status', 'OK',
         'user_id', v_user.id,
         'email', v_user.email
+    );
+END;
+$$;
+
+-- ==========================================
+-- 15. ATOMIC TOURNAMENT VISIBILITY & FEATURED RPC FUNCTIONS
+-- ==========================================
+
+CREATE OR REPLACE FUNCTION rpc_set_featured_tournament(
+    p_tournament_id UUID DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_target RECORD;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('fnctn_featured_tournament'));
+
+    IF p_tournament_id IS NULL THEN
+        UPDATE tournaments
+        SET is_featured = FALSE
+        WHERE is_featured = TRUE
+          AND deleted_at IS NULL;
+
+        RETURN jsonb_build_object(
+            'status', 'cleared',
+            'tournament_id', NULL,
+            'is_featured', FALSE
+        );
+    END IF;
+
+    SELECT id, is_published, is_featured, deleted_at
+    INTO v_target
+    FROM tournaments
+    WHERE id = p_tournament_id
+    FOR UPDATE;
+
+    IF NOT FOUND OR v_target.deleted_at IS NOT NULL THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    IF NOT v_target.is_published THEN
+        RETURN jsonb_build_object(
+            'status', 'not_published',
+            'tournament_id', v_target.id
+        );
+    END IF;
+
+    UPDATE tournaments
+    SET is_featured = FALSE
+    WHERE is_featured = TRUE
+      AND deleted_at IS NULL
+      AND id <> p_tournament_id;
+
+    UPDATE tournaments
+    SET is_featured = TRUE
+    WHERE id = p_tournament_id;
+
+    RETURN jsonb_build_object(
+        'status', 'ok',
+        'tournament_id', p_tournament_id,
+        'is_published', TRUE,
+        'is_featured', TRUE
+    );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION rpc_set_tournament_visibility(
+    p_tournament_id UUID,
+    p_is_published BOOLEAN
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_updated RECORD;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('fnctn_featured_tournament'));
+
+    UPDATE tournaments
+    SET is_published = p_is_published,
+        is_featured = CASE
+            WHEN p_is_published THEN is_featured
+            ELSE FALSE
+        END
+    WHERE id = p_tournament_id
+      AND deleted_at IS NULL
+    RETURNING id, is_published, is_featured
+    INTO v_updated;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('status', 'not_found');
+    END IF;
+
+    RETURN jsonb_build_object(
+        'status', 'ok',
+        'tournament_id', v_updated.id,
+        'is_published', v_updated.is_published,
+        'is_featured', v_updated.is_featured
     );
 END;
 $$;

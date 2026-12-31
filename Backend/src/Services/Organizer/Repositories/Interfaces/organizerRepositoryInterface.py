@@ -41,7 +41,21 @@ class OrganizerRepositoryInterface(ABC):
 
     @abstractmethod
     def delete_tournament(self, tournament_id: str) -> bool:
-        """Soft-delete a tournament."""
+        """Soft-delete a tournament and clear its public visibility and featured flags."""
+        pass
+
+    @abstractmethod
+    def set_tournament_visibility(
+        self, tournament_id: str, is_published: bool
+    ) -> Dict[str, Any]:
+        """Atomically publish or unpublish a tournament via rpc_set_tournament_visibility."""
+        pass
+
+    @abstractmethod
+    def set_featured_tournament(
+        self, tournament_id: Optional[str]
+    ) -> Dict[str, Any]:
+        """Atomically feature a published tournament (or clear when None) via rpc_set_featured_tournament."""
         pass
 
     # Tournaments Studio: Bracket Setup

@@ -1,13 +1,11 @@
 import { useState } from "react"
 import Logo from "./Logo"
 import TournamentCard from "./TournamentCard"
-import LiveMatchModal from "./LiveMatchModal"
 import TournamentHubModal from "./TournamentHubModal"
 import ContactSection from "./ContactSection"
 import NoirMascotStage from "./NoirMascotStage"
 import LegalDocumentModal, { type LegalDocumentTab } from "./LegalDocumentModal"
 import { scrollToElement } from "../utils/formatters"
-import { CORPORATE_SPONSORS } from "../utils/constants"
 import {
   STATIC_ASSETS,
   getTournamentFallbackImage,
@@ -19,6 +17,7 @@ import { useLandingShowcase } from "../hooks/useLandingShowcase"
 interface LandingPageProps {
   onEnterApp: () => void
   onSignUpAthlete: () => void
+  onFollowScore?: (tournamentId: string) => void
   onOpenFanHub?: (tournamentId?: string, matchId?: string) => void
   onOpenOrganizerPortal?: () => void
   onOpenUniversityPortal?: () => void
@@ -27,6 +26,7 @@ interface LandingPageProps {
 export default function LandingPage({
   onEnterApp,
   onSignUpAthlete,
+  onFollowScore,
   onOpenFanHub,
   onOpenOrganizerPortal,
   onOpenUniversityPortal,
@@ -34,9 +34,7 @@ export default function LandingPage({
   const [statusTab, setStatusTab] = useState<EventStatusTab>("upcoming")
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
-  // Modals for public viewing
-  const [activeModal, setActiveModal] =
-    useState<"live_match" | "tournament_hub" | null>(null)
+  // Modal for public tournament details
   const [selectedTournament, setSelectedTournament] =
     useState<TournamentEvent | null>(null)
   const [legalModalOpen, setLegalModalOpen] = useState(false)
@@ -47,17 +45,24 @@ export default function LandingPage({
     setLegalModalOpen(true)
   }
 
-  // Consume dynamic tournament showcase from GET /api/public/landing via Tier C 10-minute cache hook
+  // Consume live published tournaments & backend-resolved hero from GET /api/public/landing
   const {
     tournaments,
     featuredHeroTournament: featuredTournament,
-    loading: isShowcaseLoading,
     isInitialLoading,
+    errorMessage: showcaseError,
+    refetch: refetchShowcase,
   } = useLandingShowcase()
 
   const filteredEvents = tournaments.filter(
     (e) => e.statusCategory === statusTab,
   )
+
+  const countsByStatus: Record<EventStatusTab, number> = {
+    live: tournaments.filter((e) => e.statusCategory === "live").length,
+    upcoming: tournaments.filter((e) => e.statusCategory === "upcoming").length,
+    past: tournaments.filter((e) => e.statusCategory === "past").length,
+  }
 
   function openTournamentHub(event: TournamentEvent) {
     if (onOpenFanHub) {
@@ -65,7 +70,6 @@ export default function LandingPage({
       return
     }
     setSelectedTournament(event)
-    setActiveModal("tournament_hub")
   }
 
   function handleNavClick(sectionId: string) {
@@ -368,6 +372,81 @@ export default function LandingPage({
                   <div className="mt-3 h-12 w-full rounded-xl bg-[#141418]" />
                   <div className="mt-3.5 h-11 w-full rounded-xl bg-[#1F1F24]" />
                 </div>
+              ) : showcaseError && !featuredTournament ? (
+                <div className="relative mx-auto max-w-md overflow-hidden rounded-2xl sm:rounded-3xl border border-[#A60E13]/50 bg-[#0A0A0A]/95 p-6 shadow-2xl backdrop-blur-2xl text-center space-y-4">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#A60E13]/40 bg-[#A60E13]/15 text-xl">
+                    ⚠️
+                  </div>
+                  <div>
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#A60E13]">
+                      Live Schedule Unavailable
+                    </p>
+                    <h3 className="mt-1 font-sans text-lg font-bold text-white">
+                      Could not load tournament showcase
+                    </h3>
+                    <p className="mt-1.5 text-xs text-[#8E8E93]">{showcaseError}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void refetchShowcase()}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#A60E13] py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 cursor-pointer"
+                  >
+                    Retry Loading Showcase
+                  </button>
+                </div>
+              ) : !featuredTournament ? (
+                <div className="relative mx-auto max-w-md overflow-hidden rounded-2xl sm:rounded-3xl border border-[#A60E13]/40 bg-[#0A0A0A]/95 p-5 sm:p-6 shadow-2xl backdrop-blur-2xl">
+                  <div className="flex items-center justify-between border-b border-[#1F1F24] pb-3">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#A60E13]">
+                      <span className="h-2 w-2 rounded-full bg-[#A60E13] animate-pulse" />
+                      <span>Upcoming Collegiate Season</span>
+                    </span>
+                    <span className="rounded bg-[#000000] border border-[#1F1F24] px-2 py-0.5 font-mono text-[9px] font-bold text-white uppercase">
+                      FNCTN ARENA
+                    </span>
+                  </div>
+
+                  <div className="relative mt-4 h-36 w-full overflow-hidden rounded-xl bg-[#000000]">
+                    <img
+                      src={STATIC_ASSETS.tournamentDefault}
+                      alt="FNCTN Upcoming Collegiate Season"
+                      className="h-full w-full object-cover opacity-60"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/40 to-transparent" />
+                    <div className="absolute bottom-3 left-3 right-3">
+                      <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#A60E13]">
+                        New Fixtures Dropping Soon
+                      </p>
+                      <h3 className="mt-0.5 font-sans text-lg font-bold text-white">
+                        Egyptian Collegiate Season Showcase
+                      </h3>
+                    </div>
+                  </div>
+
+                  <p className="mt-3.5 text-xs leading-relaxed text-white/80">
+                    University tournament committees are finalizing the next wave of inter-collegiate
+                    championships. Create your verified athlete pass now so your campus team is ready
+                    the moment registration opens.
+                  </p>
+
+                  <div className="mt-3.5 grid grid-cols-2 gap-2 font-mono text-[10px] text-[#8E8E93]">
+                    <div className="rounded-lg border border-[#1F1F24] bg-[#000000] px-2.5 py-2 text-white">
+                      🎓 Multi-University Leagues
+                    </div>
+                    <div className="rounded-lg border border-[#1F1F24] bg-[#000000] px-2.5 py-2 text-white">
+                      🪪 Verified Athlete Pass
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={onSignUpAthlete}
+                    className="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#A60E13] py-3 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-[#BF1218] active:scale-95 shadow-md shadow-[#A60E13]/30 cursor-pointer"
+                  >
+                    <span>Register as Campus Athlete</span>
+                    <span>→</span>
+                  </button>
+                </div>
               ) : (
                 <div className="relative mx-auto max-w-md overflow-hidden rounded-2xl sm:rounded-3xl border border-[#1F1F24] bg-[#0A0A0A]/95 p-4 sm:p-6 shadow-2xl backdrop-blur-2xl">
                   {/* Top Status Header */}
@@ -377,6 +456,10 @@ export default function LandingPage({
                         <>
                           <span className="h-2 w-2 rounded-full bg-[#A60E13] animate-pulse" />
                           <span>Current Tournament · Active Now</span>
+                        </>
+                      ) : featuredTournament.statusCategory === "past" ? (
+                        <>
+                          <span>🏆 Completed Championship</span>
                         </>
                       ) : (
                         <>
@@ -407,7 +490,7 @@ export default function LandingPage({
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/30 to-transparent" />
                     {featuredTournament.prize && (
-                      <div className="absolute bottom-2 left-2 rounded-md bg-[#000000]/80 border border-[#A60E13]/40 px-2 py-0.5 font-mono text-[11px] font-bold text-white backdrop-blur-md">
+                      <div className="absolute bottom-2 left-2 rounded-md bg-[#000000]/85 border border-[#A60E13]/50 px-2 py-0.5 font-mono text-[11px] font-bold text-white backdrop-blur-md">
                         🏆 Prize: {featuredTournament.prize}
                       </div>
                     )}
@@ -430,28 +513,43 @@ export default function LandingPage({
                         <span>📍</span>
                         <span className="truncate">{featuredTournament.venue}</span>
                       </div>
+                      {featuredTournament.ticketSummaryLabel && (
+                        <div className="flex items-center gap-1.5 text-white">
+                          <span>🎟️</span>
+                          <span className="font-bold">
+                            {featuredTournament.ticketSummaryLabel}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  {/* Sponsor Display */}
-                  <div className="mt-3 flex items-center gap-2 border-t border-[#1F1F24] pt-2.5">
-                    <span className="flex h-5 px-1.5 items-center justify-center rounded bg-[#1F1F24] border border-[#2A2A30] font-mono text-[9px] font-bold text-white shrink-0 shadow-sm">
-                      {featuredTournament.sponsor.badge}
-                    </span>
-                    <span className="font-sans font-medium text-xs text-white/90 truncate">
-                      {featuredTournament.sponsor.name}
-                    </span>
-                  </div>
+                  {/* Sponsor Display (only rendered when sponsor exists) */}
+                  {featuredTournament.sponsor && (
+                    <div className="mt-3 flex items-center gap-2 border-t border-[#1F1F24] pt-2.5">
+                      <span className="flex h-5 px-1.5 items-center justify-center rounded bg-[#1F1F24] border border-[#2A2A30] font-mono text-[9px] font-bold text-white shrink-0 shadow-sm">
+                        {featuredTournament.sponsor.badge}
+                      </span>
+                      <span className="font-sans font-medium text-xs text-white/90 truncate">
+                        {featuredTournament.sponsor.name}
+                      </span>
+                    </div>
+                  )}
 
-                  {/* Fan Zone Perks */}
-                  <div className="mt-3 rounded-xl border border-[#1F1F24] bg-[#000000] p-2.5 text-xs">
-                    <p className="mb-1 font-mono text-[9px] uppercase font-bold text-[#A60E13]">
-                      Fan Zone Perks Active:
-                    </p>
-                    <p className="text-[11px] text-white">
-                      🍔 Food Trucks · 🎧 DJ Sets · 🎁 Energy Giveaways
-                    </p>
-                  </div>
+                  {/* Fan Zone Perks (real backend fanServices only) */}
+                  {featuredTournament.fanServices.length > 0 && (
+                    <div className="mt-3 rounded-xl border border-[#1F1F24] bg-[#000000] p-2.5 text-xs">
+                      <p className="mb-1 font-mono text-[9px] uppercase font-bold text-[#A60E13]">
+                        Fan Zone Perks Active:
+                      </p>
+                      <p className="text-[11px] text-white">
+                        {featuredTournament.fanServices
+                          .slice(0, 4)
+                          .map((fs) => (fs.icon ? `${fs.icon} ${fs.label}` : fs.label))
+                          .join(" · ")}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Action CTA */}
                   <button
@@ -468,25 +566,6 @@ export default function LandingPage({
                   </button>
                 </div>
               )}
-            </div>
-          </div>
-
-          {/* Sponsor Showcase Strip */}
-          <div className="mt-10 sm:mt-14 border-t border-[#1F1F24] pt-6 sm:pt-8">
-            <p className="mb-4 sm:mb-5 text-center font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.2em] text-[#8E8E93]">
-              Official Collegiate Tournament Sponsors &amp; Brand Partners
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-6 sm:gap-12 opacity-80">
-              {CORPORATE_SPONSORS.map((s) => (
-                <div key={s.name} className="flex flex-col items-center">
-                  <span className="font-mono text-xs sm:text-base font-extrabold tracking-widest text-white transition hover:text-[#A60E13]">
-                    {s.logoText}
-                  </span>
-                  <span className="font-mono text-[8px] sm:text-[9px] uppercase tracking-wider text-[#8E8E93]">
-                    {s.tier}
-                  </span>
-                </div>
-              ))}
             </div>
           </div>
         </div>
@@ -532,7 +611,12 @@ export default function LandingPage({
                   {tab === "live" && (
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
                   )}
-                  {tab}
+                  <span>{tab}</span>
+                  {!isInitialLoading && countsByStatus[tab] > 0 && (
+                    <span className="rounded-full bg-black/30 px-1.5 py-0.2 text-[10px]">
+                      {countsByStatus[tab]}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -558,6 +642,23 @@ export default function LandingPage({
                   </div>
                 </div>
               ))
+            ) : showcaseError && tournaments.length === 0 ? (
+              <div className="col-span-full py-12 text-center rounded-2xl border border-[#A60E13]/50 bg-[#0A0A0A] p-8 space-y-3">
+                <span className="text-3xl">⚠️</span>
+                <p className="text-sm font-semibold text-white">
+                  Unable to load published tournaments
+                </p>
+                <p className="text-xs text-[#8E8E93] max-w-md mx-auto">
+                  {showcaseError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refetchShowcase()}
+                  className="rounded-xl bg-[#A60E13] px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
             ) : filteredEvents.length > 0 ? (
               filteredEvents.map((evt) => (
                 <TournamentCard
@@ -566,15 +667,46 @@ export default function LandingPage({
                   onSelect={openTournamentHub}
                 />
               ))
-            ) : (
-              <div className="col-span-full py-12 text-center rounded-2xl border border-[#1F1F24] bg-[#0A0A0A] p-8">
+            ) : tournaments.length === 0 ? (
+              <div className="col-span-full py-12 text-center rounded-2xl border border-[#1F1F24] bg-[#0A0A0A] p-8 space-y-3">
                 <span className="text-3xl">🏟️</span>
-                <p className="mt-2 text-sm font-semibold text-white">
-                  No {statusTab} collegiate tournaments found
+                <p className="text-sm font-semibold text-white">
+                  No published tournaments yet
                 </p>
-                <p className="mt-1 text-xs text-[#8E8E93]">
-                  Check the other tabs or stay tuned as new fixtures are scheduled by university athletic directorates.
+                <p className="text-xs text-[#8E8E93] max-w-md mx-auto">
+                  New Egyptian collegiate fixtures will appear here as soon as tournament committees publish them. Sign up now to get your athlete pass ready.
                 </p>
+                <button
+                  type="button"
+                  onClick={onSignUpAthlete}
+                  className="rounded-xl bg-[#A60E13] px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-white hover:bg-[#BF1218] transition cursor-pointer"
+                >
+                  Athlete Sign Up →
+                </button>
+              </div>
+            ) : (
+              <div className="col-span-full py-12 text-center rounded-2xl border border-[#1F1F24] bg-[#0A0A0A] p-8 space-y-3">
+                <span className="text-3xl">🏟️</span>
+                <p className="text-sm font-semibold text-white">
+                  No {statusTab} collegiate tournaments right now
+                </p>
+                <p className="text-xs text-[#8E8E93]">
+                  Explore the other tabs to see published tournaments currently available.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {(["live", "upcoming", "past"] as EventStatusTab[])
+                    .filter((tab) => tab !== statusTab && countsByStatus[tab] > 0)
+                    .map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setStatusTab(tab)}
+                        className="rounded-lg border border-[#1F1F24] bg-[#141418] px-3.5 py-1.5 font-mono text-xs font-bold uppercase text-white hover:border-[#A60E13] hover:text-[#A60E13] transition cursor-pointer"
+                      >
+                        View {tab} ({countsByStatus[tab]})
+                      </button>
+                    ))}
+                </div>
               </div>
             )}
           </div>
@@ -912,17 +1044,17 @@ export default function LandingPage({
         onClose={() => setLegalModalOpen(false)}
       />
 
-      <LiveMatchModal
-        isOpen={activeModal === "live_match"}
-        onClose={() => setActiveModal(null)}
-        onSignUpAthlete={onSignUpAthlete}
-      />
-
       <TournamentHubModal
-        isOpen={activeModal === "tournament_hub"}
+        isOpen={selectedTournament !== null}
         event={selectedTournament}
-        onClose={() => setActiveModal(null)}
-        onSignUpAthlete={onSignUpAthlete}
+        onClose={() => setSelectedTournament(null)}
+        onFollowScore={(tournamentId) => {
+          if (onFollowScore) {
+            onFollowScore(tournamentId)
+          } else {
+            handleNavClick("events")
+          }
+        }}
       />
     </div>
   )

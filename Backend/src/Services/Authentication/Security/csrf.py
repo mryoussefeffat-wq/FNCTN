@@ -22,7 +22,7 @@ from Authentication.Security.cookies import (
 
 STATE_CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
-# Public pre-auth entrypoints that do not rely on an existing session cookie
+# Public pre-auth / unauthenticated entrypoints that do not rely on an existing session cookie
 CSRF_EXEMPT_PATHS = {
     "/api/auth/login",
     "/api/auth/register",
@@ -30,6 +30,7 @@ CSRF_EXEMPT_PATHS = {
     "/api/auth/reset-password",
     "/api/auth/verify-email",
     "/api/auth/invitations/accept",
+    "/api/public/mailing-list/subscribe",
 }
 
 
